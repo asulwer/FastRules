@@ -1,7 +1,7 @@
 /**
  * @file test_rule.cpp
  * @brief Unit tests for the Rule class
- * 
+ *
  * Tests cover:
  * - Rule creation and properties
  * - Predicate factory methods
@@ -12,7 +12,7 @@
  * - Caching
  * - Validation (circular dependencies, duplicates)
  * - Error handling
- * 
+ *
  * Test Framework: doctest
  */
 
@@ -156,7 +156,7 @@ TEST_CASE("Rule cache memoization") {
 
     auto result2 = rule->execute(engine, ctx, params);
     REQUIRE(result2.isSuccess() == true);
-    
+
     REQUIRE(result2.executedAt == time1);
 }
 
@@ -181,7 +181,7 @@ TEST_CASE("Rule cache expires") {
 
     auto result2 = rule->execute(engine, ctx, params);
     REQUIRE(result2.isSuccess() == true);
-    
+
     REQUIRE(result2.executedAt > result1.executedAt);
 }
 
@@ -218,10 +218,7 @@ TEST_CASE("Rule cache invalidation on property change") {
     LuaEngine engine;
     RuleContext ctx;
 
-    auto rule = Rule::Builder(1)
-        .withExpression("true")
-        .withCache(std::chrono::milliseconds(1000))
-        .build();
+    auto rule = Rule::Builder(1).withExpression("true").withCache(std::chrono::milliseconds(1000)).build();
 
     rule->compile(engine);
     std::vector<RuleParameter> params;
@@ -246,10 +243,7 @@ TEST_CASE("Rule cache expires after TTL") {
     LuaEngine engine;
     RuleContext ctx;
 
-    auto rule = Rule::Builder(1)
-        .withExpression("true")
-        .withCache(std::chrono::milliseconds(50))
-        .build();
+    auto rule = Rule::Builder(1).withExpression("true").withCache(std::chrono::milliseconds(50)).build();
 
     rule->compile(engine);
     std::vector<RuleParameter> params;

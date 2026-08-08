@@ -1,17 +1,17 @@
 #pragma once
 
 #include <fastrules/repository.hpp>
-#include <nlohmann/json.hpp>
-#include <fstream>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <nlohmann/json.hpp>
 
 namespace fastrules {
 namespace ext {
 
 /**
  * JSON file-based implementation of IRuleRepository.
- * 
+ *
  * Stores rules in a single JSON file as an array:
  * [
  *   {
@@ -28,7 +28,7 @@ namespace ext {
  * ]
  */
 class JsonRuleRepository : public IRuleRepository {
-public:
+  public:
     explicit JsonRuleRepository(const std::filesystem::path& filepath);
     ~JsonRuleRepository() override;
 
@@ -38,24 +38,26 @@ public:
     void remove(int id) override;
     bool exists(int id) override;
     size_t count() override;
-    
+
     /**
      * Force immediate write to disk.
      * By default, saves are batched and written on destruction.
      */
     void flush();
-    
+
     /**
      * Get the file path being used.
      */
-    std::filesystem::path filepath() const { return filepath_; }
+    std::filesystem::path filepath() const {
+        return filepath_;
+    }
 
-private:
+  private:
     std::filesystem::path filepath_;
     nlohmann::json data_;
     bool dirty_ = false;
     mutable std::mutex mutex_;
-    
+
     void load();
     void write();
     // Insert the rule JSON, or replace the existing entry with the same id.
@@ -69,25 +71,27 @@ private:
  * JSON file-based implementation of IWorkflowRepository.
  */
 class JsonWorkflowRepository : public IWorkflowRepository {
-public:
+  public:
     explicit JsonWorkflowRepository(const std::filesystem::path& filepath);
     ~JsonWorkflowRepository() override = default;
-    
+
     void save(const Workflow& workflow) override;
     std::optional<Workflow> findById(int id) override;
     std::vector<Workflow> findAll() override;
     void remove(int id) override;
     bool exists(int id) override;
     size_t count() override;
-    
-    void flush();
-    std::filesystem::path filepath() const { return filepath_; }
 
-private:
+    void flush();
+    std::filesystem::path filepath() const {
+        return filepath_;
+    }
+
+  private:
     std::filesystem::path filepath_;
     nlohmann::json data_;
     bool dirty_ = false;
-    
+
     void load();
     void write();
 };

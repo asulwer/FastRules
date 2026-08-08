@@ -1,8 +1,8 @@
-#include <fastrules/xml_serialization.hpp>
 #include <fastrules/xml_loader.hpp>
+#include <fastrules/xml_serialization.hpp>
+#include <iomanip>
 #include <pugixml.hpp>
 #include <sstream>
-#include <iomanip>
 #include <stdexcept>
 
 namespace fastrules {
@@ -105,10 +105,12 @@ std::optional<RuleVersionHistory> XmlSerialization::deserializeRuleVersionHistor
     try {
         pugi::xml_document doc;
         auto result = doc.load_string(xmlStr.c_str());
-        if (!result) return std::nullopt;
+        if (!result)
+            return std::nullopt;
 
         auto root = doc.child("ruleVersionHistory");
-        if (!root) return std::nullopt;
+        if (!root)
+            return std::nullopt;
 
         RuleVersionHistory history;
         history.ruleName = root.attribute("ruleId").as_string("");
@@ -181,10 +183,12 @@ void XmlSerialization::deserialize(RuleVersionManager& manager, const std::strin
     try {
         pugi::xml_document doc;
         auto result = doc.load_string(xmlStr.c_str());
-        if (!result) return;
+        if (!result)
+            return;
 
         auto root = doc.child("ruleVersionManager");
-        if (!root) return;
+        if (!root)
+            return;
 
         for (auto histNode : root.child("histories").children("history")) {
             // Reconstruct inner XML for deserializeRuleVersionHistory
@@ -241,10 +245,14 @@ std::string XmlSerialization::serialize(const ExecutionTrace& trace) {
         appendTextChild(stepNode, "durationMs", static_cast<int>(stepMs.count()));
         appendTextChild(stepNode, "durationNs", static_cast<long long>(step.duration().count()));
 
-        if (step.message) appendTextChild(stepNode, "message", *step.message);
-        if (step.dependencyId) appendTextChild(stepNode, "dependencyId", *step.dependencyId);
-        if (step.expression) appendTextChild(stepNode, "expression", *step.expression);
-        if (step.action) appendTextChild(stepNode, "action", *step.action);
+        if (step.message)
+            appendTextChild(stepNode, "message", *step.message);
+        if (step.dependencyId)
+            appendTextChild(stepNode, "dependencyId", *step.dependencyId);
+        if (step.expression)
+            appendTextChild(stepNode, "expression", *step.expression);
+        if (step.action)
+            appendTextChild(stepNode, "action", *step.action);
     }
 
     std::ostringstream oss;

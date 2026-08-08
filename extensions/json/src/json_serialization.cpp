@@ -1,8 +1,8 @@
-#include <fastrules/json_serialization.hpp>
 #include <fastrules/json_loader.hpp>
+#include <fastrules/json_serialization.hpp>
+#include <iomanip>
 #include <nlohmann/json.hpp>
 #include <sstream>
-#include <iomanip>
 
 namespace fastrules {
 namespace ext {
@@ -17,7 +17,7 @@ std::string JsonSerialization::serialize(const RuleVersionHistory& history) {
     json j;
     j["ruleId"] = history.ruleName;
     j["ruleName"] = history.ruleName;
-    
+
     json versions = json::array();
     for (const auto& v : history.getVersions()) {
         json ver;
@@ -27,7 +27,7 @@ std::string JsonSerialization::serialize(const RuleVersionHistory& history) {
         ver["action"] = v.action;
         ver["priority"] = v.priority;
         ver["isActive"] = v.isActive;
-        
+
         auto time_t = std::chrono::system_clock::to_time_t(v.createdAt);
         std::stringstream ss;
 #ifdef _WIN32
@@ -40,35 +40,35 @@ std::string JsonSerialization::serialize(const RuleVersionHistory& history) {
         ss << std::put_time(&tm_buf, "%Y-%m-%dT%H:%M:%SZ");
 #endif
         ver["createdAt"] = ss.str();
-        
+
         ver["author"] = v.author;
         ver["changeSummary"] = v.changeSummary;
         ver["parentVersionId"] = v.parentVersionId;
         versions.push_back(ver);
     }
     j["versions"] = versions;
-    
+
     return j.dump(2);
 }
 
 std::optional<RuleVersionHistory> JsonSerialization::deserializeRuleVersionHistory(const std::string& jsonStr) {
     try {
         json j = json::parse(jsonStr);
-        
+
         RuleVersionHistory history;
         history.ruleName = j.value("ruleId", "");
         history.ruleName = j.value("ruleName", "");
-        
+
         for (const auto& ver : j["versions"]) {
             RuleVersion v;
             v.versionId = ver.value("versionId", "");
             v.ruleName = ver.value("ruleId", "");
             v.expression = ver.value("expression", "");
             v.action = ver.value("action", "");
-            
+
             v.priority = ver.value("priority", 0);
             v.isActive = ver.value("isActive", true);
-            
+
             if (ver.contains("createdAt") && ver["createdAt"].is_string()) {
                 std::string timeStr = ver["createdAt"];
                 std::tm tm = {};
@@ -78,14 +78,14 @@ std::optional<RuleVersionHistory> JsonSerialization::deserializeRuleVersionHisto
             } else {
                 v.createdAt = std::chrono::system_clock::now();
             }
-            
+
             v.author = ver.value("author", "");
             v.changeSummary = ver.value("changeSummary", "");
             v.parentVersionId = ver.value("parentVersionId", "");
-            
+
             history.addVersion(v);
         }
-        
+
         return history;
     } catch (const std::exception&) {
         return std::nullopt;
@@ -117,7 +117,7 @@ std::string JsonSerialization::serialize(const RuleVersionManager& manager) {
 #endif
         return ss.str();
     }();
-    
+
     json histories = json::array();
     for (const auto& ruleId : manager.getTrackedRuleIds()) {
         auto historyOpt = manager.getHistory(std::stoi(ruleId));
@@ -126,14 +126,14 @@ std::string JsonSerialization::serialize(const RuleVersionManager& manager) {
         }
     }
     j["histories"] = histories;
-    
+
     return j.dump(2);
 }
 
 void JsonSerialization::deserialize(RuleVersionManager& manager, const std::string& jsonStr) {
     try {
         json j = json::parse(jsonStr);
-        
+
         for (const auto& hist : j["histories"]) {
             auto historyOpt = deserializeRuleVersionHistory(hist.dump());
             if (historyOpt) {
@@ -174,10 +174,14 @@ std::string JsonSerialization::serialize(const ExecutionTrace& trace) {
         stepJson["durationNs"] = step.duration().count();
         auto stepMs = std::chrono::duration_cast<std::chrono::milliseconds>(step.duration());
         stepJson["durationMs"] = stepMs.count();
-        if (step.message) stepJson["message"] = *step.message;
-        if (step.dependencyId) stepJson["dependencyId"] = *step.dependencyId;
-        if (step.expression) stepJson["expression"] = *step.expression;
-        if (step.action) stepJson["action"] = *step.action;
+        if (step.message)
+            stepJson["message"] = *step.message;
+        if (step.dependencyId)
+            stepJson["dependencyId"] = *step.dependencyId;
+        if (step.expression)
+            stepJson["expression"] = *step.expression;
+        if (step.action)
+            stepJson["action"] = *step.action;
         stepsArray.push_back(stepJson);
     }
     j["steps"] = stepsArray;

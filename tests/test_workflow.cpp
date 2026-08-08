@@ -1,7 +1,7 @@
 /**
  * @file test_workflow.cpp
  * @brief Unit tests for the Workflow class
- * 
+ *
  * Tests cover:
  * - Workflow creation and properties
  * - Rule execution order (by priority)
@@ -11,7 +11,7 @@
  * - Circular dependency detection
  * - Parallel execution modes
  * - Error handling during execution
- * 
+ *
  * Test Framework: doctest
  */
 
@@ -107,7 +107,7 @@ TEST_CASE("Workflow circular dependency detection") {
     workflow.rules.push_back(rule1);
     workflow.rules.push_back(rule2);
 
-    REQUIRE_THROWS_AS([&](){ (void)workflow.resolveExecutionOrder(); }(), RuleValidationException);
+    REQUIRE_THROWS_AS([&]() { (void)workflow.resolveExecutionOrder(); }(), RuleValidationException);
 }
 
 TEST_CASE("Workflow compile and execute") {

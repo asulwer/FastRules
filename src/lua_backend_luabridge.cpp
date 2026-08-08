@@ -1,15 +1,15 @@
 #include "fastrules/lua_backend_luabridge.hpp"
+#include "fastrules/action_callback.hpp"
 #include "fastrules/lua_backend.hpp"
 #include "fastrules/type_registry.hpp"
-#include "fastrules/action_callback.hpp"
-#include <lua.hpp>
 #include <LuaBridge/LuaBridge.h>
 #include <any>
 #include <cstring>
+#include <lua.hpp>
+#include <new>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
-#include <new>
 
 namespace fastrules {
 
@@ -23,7 +23,7 @@ static int luaPredicateCallHandler(lua_State* L);
 // LuaBridgeValue -- wraps a Lua registry reference as LuaValue
 // ============================================================================
 class LuaBridgeValue : public LuaValue {
-public:
+  public:
     LuaBridgeValue() : L_(nullptr), ref_(LUA_REFNIL) {}
 
     /**
@@ -51,8 +51,7 @@ public:
     }
 
     // Move constructor / assignment
-    LuaBridgeValue(LuaBridgeValue&& other) noexcept
-        : L_(other.L_), ref_(other.ref_), alive_(std::move(other.alive_)) {
+    LuaBridgeValue(LuaBridgeValue&& other) noexcept : L_(other.L_), ref_(other.ref_), alive_(std::move(other.alive_)) {
         other.ref_ = LUA_NOREF;
     }
 
@@ -75,47 +74,53 @@ public:
 
     /// True when the referenced Lua state is still open and the ref is real.
     [[nodiscard]] bool valid() const {
-        return L_ != nullptr
-            && ref_ != LUA_REFNIL
-            && ref_ != LUA_NOREF
-            && (!alive_ || *alive_);
+        return L_ != nullptr && ref_ != LUA_REFNIL && ref_ != LUA_NOREF && (!alive_ || *alive_);
     }
 
     void push() const {
         if (!valid()) {
-            if (L_ && (!alive_ || *alive_)) lua_pushnil(L_);
+            if (L_ && (!alive_ || *alive_))
+                lua_pushnil(L_);
         } else {
             lua_rawgeti(L_, LUA_REGISTRYINDEX, ref_);
         }
     }
 
     [[nodiscard]] LuaType type() const override {
-        if (!valid()) return LuaType::Nil;
+        if (!valid())
+            return LuaType::Nil;
         push();
         int t = lua_type(L_, -1);
         lua_pop(L_, 1);
         switch (t) {
-            case LUA_TNIL: return LuaType::Nil;
-            case LUA_TBOOLEAN: return LuaType::Boolean;
-            case LUA_TNUMBER: {
-                // Check if it's an integer
-                push();
-                if (lua_isinteger(L_, -1)) {
-                    lua_pop(L_, 1);
-                    return LuaType::Integer;
-                }
+        case LUA_TNIL:
+            return LuaType::Nil;
+        case LUA_TBOOLEAN:
+            return LuaType::Boolean;
+        case LUA_TNUMBER: {
+            // Check if it's an integer
+            push();
+            if (lua_isinteger(L_, -1)) {
                 lua_pop(L_, 1);
-                return LuaType::Number;
+                return LuaType::Integer;
             }
-            case LUA_TSTRING: return LuaType::String;
-            case LUA_TTABLE: return LuaType::Table;
-            case LUA_TFUNCTION: return LuaType::Function;
-            default: return LuaType::Userdata;
+            lua_pop(L_, 1);
+            return LuaType::Number;
+        }
+        case LUA_TSTRING:
+            return LuaType::String;
+        case LUA_TTABLE:
+            return LuaType::Table;
+        case LUA_TFUNCTION:
+            return LuaType::Function;
+        default:
+            return LuaType::Userdata;
         }
     }
 
     [[nodiscard]] bool isNil() const override {
-        if (!valid()) return true;
+        if (!valid())
+            return true;
         push();
         bool result = lua_isnil(L_, -1);
         lua_pop(L_, 1);
@@ -123,7 +128,8 @@ public:
     }
 
     [[nodiscard]] bool isString() const override {
-        if (!valid()) return false;
+        if (!valid())
+            return false;
         push();
         bool result = lua_isstring(L_, -1) != 0;
         lua_pop(L_, 1);
@@ -131,7 +137,8 @@ public:
     }
 
     [[nodiscard]] bool isTable() const override {
-        if (!valid()) return false;
+        if (!valid())
+            return false;
         push();
         bool result = lua_istable(L_, -1);
         lua_pop(L_, 1);
@@ -139,7 +146,8 @@ public:
     }
 
     [[nodiscard]] bool toBool() const override {
-        if (!valid()) return false;
+        if (!valid())
+            return false;
         push();
         bool result = lua_toboolean(L_, -1);
         lua_pop(L_, 1);
@@ -147,7 +155,8 @@ public:
     }
 
     [[nodiscard]] double toNumber() const override {
-        if (!valid()) return 0.0;
+        if (!valid())
+            return 0.0;
         push();
         double result = 0.0;
         if (lua_isnumber(L_, -1)) {
@@ -158,7 +167,8 @@ public:
     }
 
     [[nodiscard]] int64_t toInteger() const override {
-        if (!valid()) return 0;
+        if (!valid())
+            return 0;
         push();
         int64_t result = 0;
         if (lua_isinteger(L_, -1)) {
@@ -171,19 +181,22 @@ public:
     }
 
     [[nodiscard]] std::string toString() const override {
-        if (!valid()) return "";
+        if (!valid())
+            return "";
         push();
         std::string result;
         if (lua_isstring(L_, -1)) {
             const char* str = lua_tostring(L_, -1);
-            if (str) result = str;
+            if (str)
+                result = str;
         }
         lua_pop(L_, 1);
         return result;
     }
 
     [[nodiscard]] size_t length() const override {
-        if (!valid()) return 0;
+        if (!valid())
+            return 0;
         push();
         size_t len = 0;
         if (lua_istable(L_, -1)) {
@@ -202,7 +215,8 @@ public:
 
     [[nodiscard]] std::vector<std::string> keys() const override {
         std::vector<std::string> result;
-        if (!valid()) return result;
+        if (!valid())
+            return result;
         push();
         if (!lua_istable(L_, -1)) {
             lua_pop(L_, 1);
@@ -212,7 +226,8 @@ public:
         while (lua_next(L_, -2) != 0) {
             if (lua_isstring(L_, -2)) {
                 const char* key = lua_tostring(L_, -2);
-                if (key) result.push_back(key);
+                if (key)
+                    result.push_back(key);
             }
             lua_pop(L_, 1); // pop value, keep key
         }
@@ -236,7 +251,8 @@ public:
     }
 
     void set(const std::string& key, const LuaValue& value) override {
-        if (!valid()) return;
+        if (!valid())
+            return;
         push();
         if (!lua_istable(L_, -1)) {
             lua_pop(L_, 1);
@@ -251,11 +267,17 @@ public:
         lua_pop(L_, 1); // pop table
     }
 
-    [[nodiscard]] int ref() const { return ref_; }
-    [[nodiscard]] lua_State* luaState() const { return L_; }
-    [[nodiscard]] const std::shared_ptr<const bool>& aliveFlag() const { return alive_; }
+    [[nodiscard]] int ref() const {
+        return ref_;
+    }
+    [[nodiscard]] lua_State* luaState() const {
+        return L_;
+    }
+    [[nodiscard]] const std::shared_ptr<const bool>& aliveFlag() const {
+        return alive_;
+    }
 
-private:
+  private:
     lua_State* L_;
     int ref_;
     /// Cleared by the owning backend immediately before lua_close(), so that a
@@ -312,8 +334,8 @@ static const char kBackendPtrKey = 0;
 
 struct LuaBridge3Backend::Impl {
     lua_State* L = nullptr;
-    std::unordered_map<std::string, int> compiled_;     // id -> registry ref
-    std::unordered_map<int, lua_State*> coroutines_;     // registry ref -> thread
+    std::unordered_map<std::string, int> compiled_;  // id -> registry ref
+    std::unordered_map<int, lua_State*> coroutines_; // registry ref -> thread
     std::unordered_set<std::string> globals_;
     std::unordered_map<std::string, LuaNativeFunc> nativeFuncs_;
     std::unordered_map<std::string, LuaPredicateFunc> predicates_;
@@ -469,10 +491,8 @@ void LuaBridge3Backend::compileAction(const std::string& id, const std::string& 
     pImpl_->compiled_[id] = ref;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::evaluate(
-    const std::string& id,
-    const std::vector<std::pair<std::string, std::any>>& params) {
-
+std::unique_ptr<LuaValue> LuaBridge3Backend::evaluate(const std::string& id,
+                                                      const std::vector<std::pair<std::string, std::any>>& params) {
     auto it = pImpl_->compiled_.find(id);
     if (it == pImpl_->compiled_.end()) {
         throw std::runtime_error("Expression not compiled: " + id);
@@ -508,10 +528,8 @@ std::unique_ptr<LuaValue> LuaBridge3Backend::evaluate(
     return result;
 }
 
-void LuaBridge3Backend::executeAction(
-    const std::string& id,
-    const std::vector<std::pair<std::string, std::any>>& params) {
-
+void LuaBridge3Backend::executeAction(const std::string& id,
+                                      const std::vector<std::pair<std::string, std::any>>& params) {
     auto it = pImpl_->compiled_.find(id);
     if (it == pImpl_->compiled_.end()) {
         throw std::runtime_error("Action not compiled: " + id);
@@ -616,31 +634,31 @@ void LuaBridge3Backend::setGlobal(const std::string& name, const LuaValue& value
     } else {
         // Handle other LuaValue types by converting them to Lua stack values
         switch (value.type()) {
-            case LuaType::Nil:
-                lua_pushnil(pImpl_->L);
-                break;
-            case LuaType::Boolean:
-                lua_pushboolean(pImpl_->L, value.toBool() ? 1 : 0);
-                break;
-            case LuaType::Number:
-                lua_pushnumber(pImpl_->L, value.toNumber());
-                break;
-            case LuaType::Integer:
-                lua_pushinteger(pImpl_->L, value.toInteger());
-                break;
-            case LuaType::String:
-                lua_pushstring(pImpl_->L, value.toString().c_str());
-                break;
-            case LuaType::Table:
-            case LuaType::Function:
-            case LuaType::Userdata:
-                // For complex types, we push nil as a fallback
-                // In a full implementation, we'd need to convert the table properly
-                lua_pushnil(pImpl_->L);
-                break;
-            default:
-                lua_pushnil(pImpl_->L);
-                break;
+        case LuaType::Nil:
+            lua_pushnil(pImpl_->L);
+            break;
+        case LuaType::Boolean:
+            lua_pushboolean(pImpl_->L, value.toBool() ? 1 : 0);
+            break;
+        case LuaType::Number:
+            lua_pushnumber(pImpl_->L, value.toNumber());
+            break;
+        case LuaType::Integer:
+            lua_pushinteger(pImpl_->L, value.toInteger());
+            break;
+        case LuaType::String:
+            lua_pushstring(pImpl_->L, value.toString().c_str());
+            break;
+        case LuaType::Table:
+        case LuaType::Function:
+        case LuaType::Userdata:
+            // For complex types, we push nil as a fallback
+            // In a full implementation, we'd need to convert the table properly
+            lua_pushnil(pImpl_->L);
+            break;
+        default:
+            lua_pushnil(pImpl_->L);
+            break;
         }
     }
     lua_setglobal(pImpl_->L, name.c_str());
@@ -671,7 +689,6 @@ void LuaBridge3Backend::registerFunction(const std::string& name, LuaNativeFunc 
     lua_settable(pImpl_->L, LUA_REGISTRYINDEX);
 }
 
-
 // Forward declaration of predicate handler
 static int luaPredicateCallHandler(lua_State* L);
 
@@ -694,22 +711,21 @@ void LuaBridge3Backend::registerPredicate(const std::string& name, LuaPredicateF
     // with "Predicate not found" instead of running.
     pImpl_->predicates_.insert_or_assign(name, std::move(func));
 
-
     // Create a simple Lua C function that will be called
     // We use a light userdata to store the backend instance pointer
     // and look up the predicate by name at call time
     lua_pushstring(pImpl_->L, name.c_str());
     lua_pushlightuserdata(pImpl_->L, this);
     lua_pushcclosure(pImpl_->L, luaPredicateCallHandler, 2);
-    
+
     // Verify we have a function on the stack
     if (!lua_isfunction(pImpl_->L, -1)) {
         lua_pop(pImpl_->L, 1);
         throw std::runtime_error("Failed to create closure for predicate: " + name);
     }
-    
+
     lua_setglobal(pImpl_->L, name.c_str());
-    
+
     // Verify the global was set
     lua_getglobal(pImpl_->L, name.c_str());
     if (!lua_isfunction(pImpl_->L, -1)) {
@@ -763,7 +779,7 @@ static int luaPredicateCallHandler(lua_State* L) {
             lua_pushfstring(L, "Predicate '%s' threw an unknown exception", name);
             failed = true;
         }
-    }  // all C++ objects destroyed here
+    } // all C++ objects destroyed here
 
     if (failed) {
         return lua_error(L);
@@ -843,7 +859,8 @@ std::unique_ptr<LuaValue> LuaBridge3Backend::createTable() {
 // ============================================================================
 
 void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
-    if (!registry) return;
+    if (!registry)
+        return;
 
     for (const auto& [typeIndex, desc] : registry->allTypes()) {
         // Create a metatable for this type
@@ -959,12 +976,15 @@ void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
         lua_pushcfunction(pImpl_->L, [](lua_State* L) -> int {
             // arg1: userdata, arg2: field name, arg3: value
             void** ud = static_cast<void**>(lua_touserdata(L, 1));
-            if (!ud || !*ud) return 0;
+            if (!ud || !*ud)
+                return 0;
             void* obj = *ud;
             const char* fieldName = lua_tostring(L, 2);
-            if (!fieldName) return 0;
+            if (!fieldName)
+                return 0;
 
-            if (!lua_getmetatable(L, 1)) return 0;
+            if (!lua_getmetatable(L, 1))
+                return 0;
             lua_pushstring(L, "__fields");
             lua_rawget(L, -2);
             if (!lua_istable(L, -1)) {
@@ -1032,19 +1052,24 @@ void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
             // Add the method as a closure
             lua_pushstring(pImpl_->L, method.name.c_str());
             lua_pushlightuserdata(pImpl_->L, stableMethod);
-            lua_pushcclosure(pImpl_->L, [](lua_State* L) -> int {
-                // Get method info from upvalue
-                TypeMethod* method = static_cast<TypeMethod*>(lua_touserdata(L, lua_upvalueindex(1)));
-                if (!method) return 0;
-                
-                // Get self (first arg) -- userdata stores void**, dereference it
-                void** ud = static_cast<void**>(lua_touserdata(L, 1));
-                if (!ud || !*ud) return 0;
-                void* obj = *ud;
-                
-                // Call the invoker
-                return method->invoker(obj, L);
-            }, 1);
+            lua_pushcclosure(
+                pImpl_->L,
+                [](lua_State* L) -> int {
+                    // Get method info from upvalue
+                    TypeMethod* method = static_cast<TypeMethod*>(lua_touserdata(L, lua_upvalueindex(1)));
+                    if (!method)
+                        return 0;
+
+                    // Get self (first arg) -- userdata stores void**, dereference it
+                    void** ud = static_cast<void**>(lua_touserdata(L, 1));
+                    if (!ud || !*ud)
+                        return 0;
+                    void* obj = *ud;
+
+                    // Call the invoker
+                    return method->invoker(obj, L);
+                },
+                1);
             lua_settable(pImpl_->L, -3);
         }
 
@@ -1053,8 +1078,9 @@ void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
 }
 
 void LuaBridge3Backend::bindActions(ActionCallbacks* callbacks) {
-    if (!callbacks) return;
-    
+    if (!callbacks)
+        return;
+
     callbacks->forEachHandler([this](const std::string& name, const ActionCallbacks::Handler& handler) {
         // Reuse this name's existing slot if it has one. Appending
         // unconditionally made actionHandlers_ grow by the full handler set on
@@ -1072,60 +1098,64 @@ void LuaBridge3Backend::bindActions(ActionCallbacks* callbacks) {
         }
 
         lua_pushinteger(pImpl_->L, handlerId);
-        lua_pushcclosure(pImpl_->L, [](lua_State* L) -> int {
-            int hId = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
-            auto* backend = backendFromRegistry(L);
-            if (!backend) {
-                return luaL_error(L, "Action handler not available");
-            }
-            if (hId < 0 || hId >= static_cast<int>(backend->pImpl_->actionHandlers_.size())) {
-                return luaL_error(L, "Invalid action handler ID");
-            }
+        lua_pushcclosure(
+            pImpl_->L,
+            [](lua_State* L) -> int {
+                int hId = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
+                auto* backend = backendFromRegistry(L);
+                if (!backend) {
+                    return luaL_error(L, "Action handler not available");
+                }
+                if (hId < 0 || hId >= static_cast<int>(backend->pImpl_->actionHandlers_.size())) {
+                    return luaL_error(L, "Invalid action handler ID");
+                }
 
-            // See luaPredicateCallHandler: luaL_error/lua_error longjmp past
-            // C++ destructors, so every non-trivial local lives in an inner
-            // scope and the error is only raised once that scope has exited.
-            bool failed = false;
-            {
-                // Build parameter list from Lua arguments - check number before
-                // string because lua_isstring returns true for numbers too
-                int nargs = lua_gettop(L);
-                std::vector<std::any> args;
-                args.reserve(static_cast<size_t>(nargs));
-                for (int i = 1; i <= nargs; ++i) {
-                    if (lua_isnumber(L, i)) {
-                        args.push_back(lua_tonumber(L, i));
-                    } else if (lua_isstring(L, i)) {
-                        args.push_back(std::string(lua_tostring(L, i)));
-                    } else if (lua_isboolean(L, i)) {
-                        args.push_back(lua_toboolean(L, i) != 0);
-                    } else {
-                        args.push_back(std::any{});
+                // See luaPredicateCallHandler: luaL_error/lua_error longjmp past
+                // C++ destructors, so every non-trivial local lives in an inner
+                // scope and the error is only raised once that scope has exited.
+                bool failed = false;
+                {
+                    // Build parameter list from Lua arguments - check number before
+                    // string because lua_isstring returns true for numbers too
+                    int nargs = lua_gettop(L);
+                    std::vector<std::any> args;
+                    args.reserve(static_cast<size_t>(nargs));
+                    for (int i = 1; i <= nargs; ++i) {
+                        if (lua_isnumber(L, i)) {
+                            args.push_back(lua_tonumber(L, i));
+                        } else if (lua_isstring(L, i)) {
+                            args.push_back(std::string(lua_tostring(L, i)));
+                        } else if (lua_isboolean(L, i)) {
+                            args.push_back(lua_toboolean(L, i) != 0);
+                        } else {
+                            args.push_back(std::any{});
+                        }
                     }
-                }
 
-                try {
-                    std::any target;
-                    backend->pImpl_->actionHandlers_[static_cast<size_t>(hId)](target, args);
-                } catch (const std::exception& e) {
-                    lua_pushfstring(L, "Action handler error: %s", e.what());
-                    failed = true;
-                } catch (...) {
-                    lua_pushliteral(L, "Action handler error: unknown exception");
-                    failed = true;
-                }
-            }  // all C++ objects destroyed here
+                    try {
+                        std::any target;
+                        backend->pImpl_->actionHandlers_[static_cast<size_t>(hId)](target, args);
+                    } catch (const std::exception& e) {
+                        lua_pushfstring(L, "Action handler error: %s", e.what());
+                        failed = true;
+                    } catch (...) {
+                        lua_pushliteral(L, "Action handler error: unknown exception");
+                        failed = true;
+                    }
+                } // all C++ objects destroyed here
 
-            if (failed) {
-                return lua_error(L);
-            }
-            return 0;
-        }, 1);
+                if (failed) {
+                    return lua_error(L);
+                }
+                return 0;
+            },
+            1);
         lua_setglobal(pImpl_->L, name.c_str());
     });
 }
 
-void LuaBridge3Backend::setRegisteredTypeGlobal(const std::string& name, const std::type_index& type, const std::any& value, TypeRegistry* registry) {
+void LuaBridge3Backend::setRegisteredTypeGlobal(const std::string& name, const std::type_index& type,
+                                                const std::any& value, TypeRegistry* registry) {
     if (!value.has_value()) {
         lua_pushnil(pImpl_->L);
         lua_setglobal(pImpl_->L, name.c_str());

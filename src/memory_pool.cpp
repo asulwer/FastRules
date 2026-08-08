@@ -10,10 +10,9 @@ namespace fastrules {
 std::unique_ptr<MemoryManager> MemoryManager::instance_;
 std::mutex MemoryManager::instanceMutex_;
 
-MemoryManager::MemoryManager() 
-    : contextPool_(std::make_unique<MemoryPool<RuleContext>>(1000))
-    , resultVectorPool_(std::make_unique<VectorPool<RuleResult>>(1000, 10)) {
-}
+MemoryManager::MemoryManager()
+    : contextPool_(std::make_unique<MemoryPool<RuleContext>>(1000)),
+      resultVectorPool_(std::make_unique<VectorPool<RuleResult>>(1000, 10)) {}
 
 MemoryManager& MemoryManager::getInstance() {
     std::lock_guard<std::mutex> lock(instanceMutex_);
@@ -29,7 +28,7 @@ std::unique_ptr<RuleContext> MemoryManager::acquireContext() {
 
 void MemoryManager::releaseContext(std::unique_ptr<RuleContext> context) {
     if (context) {
-        context->clear();  // Clear context state before returning to pool
+        context->clear(); // Clear context state before returning to pool
         contextPool_->release(std::move(context));
     }
 }
@@ -47,12 +46,12 @@ void MemoryManager::preallocate() {
     resultVectorPool_->preallocate(100);
 }
 
-void MemoryManager::getStats(size_t& contextPoolSize, size_t& contextAllocated,
-                             size_t& resultPoolSize, size_t& resultAllocated) const {
+void MemoryManager::getStats(size_t& contextPoolSize, size_t& contextAllocated, size_t& resultPoolSize,
+                             size_t& resultAllocated) const {
     auto contextStats = contextPool_->getStats();
     contextPoolSize = contextStats.first;
     contextAllocated = contextStats.second;
-    
+
     auto resultStats = resultVectorPool_->getStats();
     resultPoolSize = resultStats.first;
     resultAllocated = resultStats.second;

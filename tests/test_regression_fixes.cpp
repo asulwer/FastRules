@@ -51,8 +51,8 @@ TEST_CASE("Two workflows sharing one engine evaluate their own expressions") {
 
     REQUIRE(r1.size() == 1);
     REQUIRE(r2.size() == 1);
-    CHECK(r1[0].isSuccess() == false);  // 5 > 100 is false
-    CHECK(r2[0].isSuccess() == true);   // 5 < 100 is true
+    CHECK(r1[0].isSuccess() == false); // 5 > 100 is false
+    CHECK(r2[0].isSuccess() == true);  // 5 < 100 is true
 }
 
 TEST_CASE("A rule executes correctly on an engine it was not pre-compiled for") {
@@ -148,10 +148,19 @@ namespace {
 struct LifetimeProbe {
     static int liveCount;
     int value = 0;
-    LifetimeProbe() { ++liveCount; }
-    LifetimeProbe(const LifetimeProbe& o) : value(o.value) { ++liveCount; }
-    LifetimeProbe& operator=(const LifetimeProbe& o) { value = o.value; return *this; }
-    ~LifetimeProbe() { --liveCount; }
+    LifetimeProbe() {
+        ++liveCount;
+    }
+    LifetimeProbe(const LifetimeProbe& o) : value(o.value) {
+        ++liveCount;
+    }
+    LifetimeProbe& operator=(const LifetimeProbe& o) {
+        value = o.value;
+        return *this;
+    }
+    ~LifetimeProbe() {
+        --liveCount;
+    }
 };
 int LifetimeProbe::liveCount = 0;
 
@@ -160,7 +169,7 @@ fastrules::AsyncTask<LifetimeProbe> makeProbeTask(int v) {
     p.value = v;
     co_return p;
 }
-}  // namespace
+} // namespace
 
 TEST_CASE("AsyncTask keeps its coroutine frame alive until destroyed") {
     LifetimeProbe::liveCount = 0;
@@ -212,9 +221,7 @@ TEST_CASE("compileParallel handles rules that own child rules") {
     wf.id = 1;
 
     for (int i = 1; i <= 12; ++i) {
-        auto builder = Rule::Builder(i)
-                           .withName("r" + std::to_string(i))
-                           .withExpression("x > 0");
+        auto builder = Rule::Builder(i).withName("r" + std::to_string(i)).withExpression("x > 0");
         if (i == 12) {
             builder.withChild(Rule::Builder(100).withName("c1").withExpression("x > 0").build());
         }
@@ -271,18 +278,18 @@ TEST_CASE("Unnamed rules do not share a single context key") {
 // ============================================================================
 
 TEST_CASE("MemoryPool allocation counter never underflows") {
-    MemoryPool<std::string> pool(1);  // capacity of one
+    MemoryPool<std::string> pool(1); // capacity of one
 
     auto a = pool.acquire();
     auto b = pool.acquire();
     auto c = pool.acquire();
 
-    pool.release(std::move(a));  // fills the pool
-    pool.release(std::move(b));  // over capacity -> destroyed
-    pool.release(std::move(c));  // over capacity -> destroyed
+    pool.release(std::move(a)); // fills the pool
+    pool.release(std::move(b)); // over capacity -> destroyed
+    pool.release(std::move(c)); // over capacity -> destroyed
 
     auto stats = pool.getStats();
-    CHECK(stats.second < 1000);  // would be ~SIZE_MAX if it had wrapped
+    CHECK(stats.second < 1000); // would be ~SIZE_MAX if it had wrapped
 }
 
 // ============================================================================
@@ -294,10 +301,9 @@ TEST_CASE("MemoryPool allocation counter never underflows") {
 // ============================================================================
 
 TEST_CASE("coExecuteWorkflow takes ownership of the workflow") {
-    static_assert(
-        std::is_invocable_r_v<AsyncWorkflowTask, decltype(&coExecuteWorkflow),
-                              Workflow, LuaEngine&, const std::vector<RuleParameter>&, size_t>,
-        "coExecuteWorkflow should accept a Workflow by value");
+    static_assert(std::is_invocable_r_v<AsyncWorkflowTask, decltype(&coExecuteWorkflow), Workflow, LuaEngine&,
+                                        const std::vector<RuleParameter>&, size_t>,
+                  "coExecuteWorkflow should accept a Workflow by value");
 
     LuaEngine engine;
     Workflow wf;
@@ -328,10 +334,7 @@ TEST_CASE("executeParallel completes when rules outnumber pooled engines") {
 
     const int kRules = 64;
     for (int i = 1; i <= kRules; ++i) {
-        wf.rules.push_back(Rule::Builder(i)
-                               .withName("p" + std::to_string(i))
-                               .withExpression("x > 0")
-                               .build());
+        wf.rules.push_back(Rule::Builder(i).withName("p" + std::to_string(i)).withExpression("x > 0").build());
     }
     wf.compile(engine);
 

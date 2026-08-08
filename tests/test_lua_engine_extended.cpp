@@ -2,10 +2,10 @@
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
-#include <doctest/doctest.h>
-#include <thread>
 #include <chrono>
+#include <doctest/doctest.h>
 #include <future>
+#include <thread>
 
 using namespace fastrules;
 

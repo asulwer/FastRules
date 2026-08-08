@@ -1,15 +1,15 @@
 #pragma once
 
-#include <string>
-#include <chrono>
 #include <atomic>
+#include <chrono>
 #include <mutex>
+#include <string>
 
 namespace fastrules {
 
 // Global performance counters for the engine
 class PerformanceCounters {
-public:
+  public:
     struct Counters {
         std::atomic<uint64_t> totalRulesExecuted{0};
         std::atomic<uint64_t> totalRulesSuccessful{0};
@@ -68,7 +68,7 @@ public:
     [[nodiscard]] double getSuccessRate() const;
     [[nodiscard]] double getCacheHitRate() const;
 
-private:
+  private:
     PerformanceCounters() = default;
     ~PerformanceCounters() = default;
     PerformanceCounters(const PerformanceCounters&) = delete;

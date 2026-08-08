@@ -36,19 +36,19 @@
  */
 
 #include "fastrules/lua_engine.hpp"
+#include "fastrules/logger.hpp"
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
-#include "fastrules/logger.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <unordered_set>
-#include <algorithm>
 
 extern "C" {
-#include <lua.h>
 #include <lauxlib.h>
+#include <lua.h>
 }
 
 // Lua C API: lua_sethook is declared in lauxlib.h which we include above.
@@ -56,15 +56,15 @@ extern "C" {
 // but including both lua.h and lauxlib.h is the correct approach.
 
 namespace {
-    /**
-     * Thread-local deadline for timeout preemption.
-     * 
-     * This pointer is set before Lua execution and checked by the Lua hook.
-     * Using a pointer allows null-checking (no timeout if null).
-     * Thread-local ensures parallel execution doesn't interfere.
-     */
-    thread_local std::chrono::steady_clock::time_point* g_deadline = nullptr;
-}
+/**
+ * Thread-local deadline for timeout preemption.
+ *
+ * This pointer is set before Lua execution and checked by the Lua hook.
+ * Using a pointer allows null-checking (no timeout if null).
+ * Thread-local ensures parallel execution doesn't interfere.
+ */
+thread_local std::chrono::steady_clock::time_point* g_deadline = nullptr;
+} // namespace
 
 namespace fastrules {
 
@@ -78,111 +78,156 @@ namespace {
 // NOTE: Replaced std::regex with hand-rolled parser for performance (regex is 50-100x slower)
 std::vector<std::string> extractParameterNames(const std::string& expression) {
     std::vector<std::string> names;
-    
+
     // Static keyword/builtin sets - initialized once
     static const std::unordered_set<std::string_view> luaKeywords = {
-        "and", "break", "do", "else", "elseif", "end", "false", "for",
-        "function", "goto", "if", "in", "local", "nil", "not", "or",
-        "repeat", "return", "then", "true", "until", "while"
-    };
-    static const std::unordered_set<std::string_view> builtins = {
-        "isNotNull", "isNull", "isEmpty", "isNotEmpty", "inRange",
-        "matchesRegex", "startsWith", "endsWith", "hasLength",
-        "hasMinLength", "hasMaxLength", "countEquals", "countGreaterThan",
-        "countLessThan", "contains", "string", "table", "math",
-        "pairs", "ipairs", "tonumber", "tostring", "type", "print",
-        "coroutine", "os", "io", "debug", "package", "require",
-        "loadfile", "dofile", "load", "assert", "error", "pcall",
-        "xpcall", "collectgarbage", "module", "select",
-        "rawget", "rawset", "rawequal", "rawlen", "getmetatable",
-        "setmetatable", "next", "unpack", "_G", "_VERSION",
-        "context", "success", "failure", "callbacks"
-    };
-    
+        "and", "break", "do",  "else", "elseif", "end",    "false",  "for",  "function", "goto",  "if",
+        "in",  "local", "nil", "not",  "or",     "repeat", "return", "then", "true",     "until", "while"};
+    static const std::unordered_set<std::string_view> builtins = {"isNotNull",
+                                                                  "isNull",
+                                                                  "isEmpty",
+                                                                  "isNotEmpty",
+                                                                  "inRange",
+                                                                  "matchesRegex",
+                                                                  "startsWith",
+                                                                  "endsWith",
+                                                                  "hasLength",
+                                                                  "hasMinLength",
+                                                                  "hasMaxLength",
+                                                                  "countEquals",
+                                                                  "countGreaterThan",
+                                                                  "countLessThan",
+                                                                  "contains",
+                                                                  "string",
+                                                                  "table",
+                                                                  "math",
+                                                                  "pairs",
+                                                                  "ipairs",
+                                                                  "tonumber",
+                                                                  "tostring",
+                                                                  "type",
+                                                                  "print",
+                                                                  "coroutine",
+                                                                  "os",
+                                                                  "io",
+                                                                  "debug",
+                                                                  "package",
+                                                                  "require",
+                                                                  "loadfile",
+                                                                  "dofile",
+                                                                  "load",
+                                                                  "assert",
+                                                                  "error",
+                                                                  "pcall",
+                                                                  "xpcall",
+                                                                  "collectgarbage",
+                                                                  "module",
+                                                                  "select",
+                                                                  "rawget",
+                                                                  "rawset",
+                                                                  "rawequal",
+                                                                  "rawlen",
+                                                                  "getmetatable",
+                                                                  "setmetatable",
+                                                                  "next",
+                                                                  "unpack",
+                                                                  "_G",
+                                                                  "_VERSION",
+                                                                  "context",
+                                                                  "success",
+                                                                  "failure",
+                                                                  "callbacks"};
+
     enum class State { Normal, SingleString, DoubleString };
     State state = State::Normal;
-    
+
     std::string_view expr(expression);
     size_t i = 0;
-    
+
     while (i < expr.size()) {
         char c = expr[i];
-        
+
         switch (state) {
-            case State::SingleString:
-                if (c == '\\' && i + 1 < expr.size()) {
-                    i += 2;  // Skip escaped char
-                } else if (c == '\'') {
-                    state = State::Normal;
+        case State::SingleString:
+            if (c == '\\' && i + 1 < expr.size()) {
+                i += 2; // Skip escaped char
+            } else if (c == '\'') {
+                state = State::Normal;
+                ++i;
+            } else {
+                ++i;
+            }
+            break;
+
+        case State::DoubleString:
+            if (c == '\\' && i + 1 < expr.size()) {
+                i += 2; // Skip escaped char
+            } else if (c == '"') {
+                state = State::Normal;
+                ++i;
+            } else {
+                ++i;
+            }
+            break;
+
+        case State::Normal:
+            // Skip string literals
+            if (c == '\'') {
+                state = State::SingleString;
+                ++i;
+            } else if (c == '"') {
+                state = State::DoubleString;
+                ++i;
+            }
+            // Skip numeric literals
+            else if (std::isdigit(c) || (c == '.' && i + 1 < expr.size() && std::isdigit(expr[i + 1]))) {
+                while (i < expr.size() && (std::isdigit(expr[i]) || expr[i] == '.'))
                     ++i;
-                } else {
+            }
+            // Identifier start
+            else if (std::isalpha(c) || c == '_') {
+                size_t start = i;
+                while (i < expr.size() && (std::isalnum(expr[i]) || expr[i] == '_'))
                     ++i;
-                }
-                break;
-                
-            case State::DoubleString:
-                if (c == '\\' && i + 1 < expr.size()) {
-                    i += 2;  // Skip escaped char
-                } else if (c == '"') {
-                    state = State::Normal;
-                    ++i;
-                } else {
-                    ++i;
-                }
-                break;
-                
-            case State::Normal:
-                // Skip string literals
-                if (c == '\'') {
-                    state = State::SingleString;
-                    ++i;
-                } else if (c == '"') {
-                    state = State::DoubleString;
-                    ++i;
-                }
-                // Skip numeric literals
-                else if (std::isdigit(c) || (c == '.' && i + 1 < expr.size() && std::isdigit(expr[i + 1]))) {
-                    while (i < expr.size() && (std::isdigit(expr[i]) || expr[i] == '.')) ++i;
-                }
-                // Identifier start
-                else if (std::isalpha(c) || c == '_') {
-                    size_t start = i;
-                    while (i < expr.size() && (std::isalnum(expr[i]) || expr[i] == '_')) ++i;
-                    
-                    std::string_view name(expr.data() + start, i - start);
-                    
-                    // Check if preceded by dot (field access)
-                    bool isField = false;
-                    size_t check = start;
-                    while (check > 0 && std::isspace(expr[check - 1])) --check;
-                    if (check > 0 && expr[check - 1] == '.') isField = true;
-                    
-                    // Check if followed by paren (function call)
-                    bool isFunction = false;
-                    size_t after = i;
-                    while (after < expr.size() && std::isspace(expr[after])) ++after;
-                    if (after < expr.size() && expr[after] == '(') isFunction = true;
-                    
-                    if (!isField && !isFunction && 
-                        !luaKeywords.contains(name) && 
-                        !builtins.contains(name)) {
-                        // Check for duplicates
-                        bool exists = false;
-                        for (const auto& n : names) {
-                            if (n == name) { exists = true; break; }
-                        }
-                        if (!exists) {
-                            names.emplace_back(name);
+
+                std::string_view name(expr.data() + start, i - start);
+
+                // Check if preceded by dot (field access)
+                bool isField = false;
+                size_t check = start;
+                while (check > 0 && std::isspace(expr[check - 1]))
+                    --check;
+                if (check > 0 && expr[check - 1] == '.')
+                    isField = true;
+
+                // Check if followed by paren (function call)
+                bool isFunction = false;
+                size_t after = i;
+                while (after < expr.size() && std::isspace(expr[after]))
+                    ++after;
+                if (after < expr.size() && expr[after] == '(')
+                    isFunction = true;
+
+                if (!isField && !isFunction && !luaKeywords.contains(name) && !builtins.contains(name)) {
+                    // Check for duplicates
+                    bool exists = false;
+                    for (const auto& n : names) {
+                        if (n == name) {
+                            exists = true;
+                            break;
                         }
                     }
+                    if (!exists) {
+                        names.emplace_back(name);
+                    }
                 }
-                else {
-                    ++i;
-                }
-                break;
+            } else {
+                ++i;
+            }
+            break;
         }
     }
-    
+
     return names;
 }
 
@@ -233,8 +278,7 @@ struct DeadlineGuard {
     std::chrono::steady_clock::time_point** ptr;
     std::chrono::steady_clock::time_point* previous;
 
-    explicit DeadlineGuard(std::chrono::steady_clock::time_point** p)
-        : ptr(p), previous(p ? *p : nullptr) {}
+    explicit DeadlineGuard(std::chrono::steady_clock::time_point** p) : ptr(p), previous(p ? *p : nullptr) {}
 
     ~DeadlineGuard() {
         if (ptr) {
@@ -269,17 +313,11 @@ LuaEngine::~LuaEngine() {
 }
 
 LuaEngine::LuaEngine(LuaEngine&& other) noexcept
-    : backend_(std::move(other.backend_))
-    , refToBackendId_(std::move(other.refToBackendId_))
-    , coroutineRegistry_(std::move(other.coroutineRegistry_))
-    , coroutineHandles_(std::move(other.coroutineHandles_))
-    , paramNames_(std::move(other.paramNames_))
-    , nextRefId_(other.nextRefId_)
-    , typeRegistry_(std::move(other.typeRegistry_))
-    , actionCallbacks_(std::move(other.actionCallbacks_))
-    , compileCount_(other.compileCount_.load())
-    , generation_(other.generation_.load())
-{
+    : backend_(std::move(other.backend_)), refToBackendId_(std::move(other.refToBackendId_)),
+      coroutineRegistry_(std::move(other.coroutineRegistry_)), coroutineHandles_(std::move(other.coroutineHandles_)),
+      paramNames_(std::move(other.paramNames_)), nextRefId_(other.nextRefId_),
+      typeRegistry_(std::move(other.typeRegistry_)), actionCallbacks_(std::move(other.actionCallbacks_)),
+      compileCount_(other.compileCount_.load()), generation_(other.generation_.load()) {
     // The Lua state (and therefore every compiled reference) moves with the
     // engine, so the identity must move too - otherwise rules that already
     // cached references against `other` would silently stop matching.
@@ -341,172 +379,209 @@ void LuaEngine::setupEnvironment() {
     backend_->setGlobal("loadfile", *backend_->makeNil());
     backend_->setGlobal("dofile", *backend_->makeNil());
     backend_->setGlobal("require", *backend_->makeNil());
-    
+
     // Create context table
     auto ctxTbl = backend_->createTable();
     backend_->setGlobal("context", *ctxTbl);
 
     // Set up the timeout hook on the Lua state
     auto* L = backend_->state();
-    lua_sethook(L, [](lua_State* L2, lua_Debug* ar) {
-        (void)ar;
-        (void)L2;
-        // Check if deadline has been exceeded
-        if (g_deadline != nullptr && std::chrono::steady_clock::now() > *g_deadline) {
-            luaL_error(L2, "execution timed out");
-        }
-    }, LUA_MASKCOUNT, 1000);
+    lua_sethook(
+        L,
+        [](lua_State* L2, lua_Debug* ar) {
+            (void)ar;
+            (void)L2;
+            // Check if deadline has been exceeded
+            if (g_deadline != nullptr && std::chrono::steady_clock::now() > *g_deadline) {
+                luaL_error(L2, "execution timed out");
+            }
+        },
+        LUA_MASKCOUNT, 1000);
 }
 
 void LuaEngine::setupContextTable(RuleContext& context) {
     // Set the thread-local context for this execution
     currentContext_ = &context;
-    
+
     // Get the context table
     auto ctxTbl = backend_->getGlobal("context");
-    
+
     // If context table doesn't exist or isn't a table, recreate it
     if (!ctxTbl || !ctxTbl->isTable()) {
         ctxTbl = backend_->createTable();
         backend_->setGlobal("context", *ctxTbl);
     }
-    
+
     // Create getResult function directly using Lua C API
     lua_State* L = backend_->state();
-    
+
     if (L) {
         // Get the context table onto the stack
         lua_getglobal(L, "context");
         if (lua_istable(L, -1)) {
             // Push the key
             lua_pushstring(L, "getResult");
-            
+
             // Push the C closure with the engine pointer as upvalue
             lua_pushlightuserdata(L, this);
-            lua_pushcclosure(L, [](lua_State* L) -> int {
-                // Get the engine pointer from upvalue
-                auto* engine = static_cast<LuaEngine*>(lua_touserdata(L, lua_upvalueindex(1)));
-                if (!engine || !engine->currentContext_) {
-                    lua_pushnil(L);
-                    return 1;
-                }
-                
-                // Get the rule name argument
-                std::string ruleName;
-                if (lua_isstring(L, 1)) {
-                    ruleName = lua_tostring(L, 1);
-                } else if (lua_isnumber(L, 1)) {
-                    ruleName = std::to_string(static_cast<int>(lua_tonumber(L, 1)));
-                } else {
-                    ruleName = "";
-                }
-                
-                // Get the result from context
-                auto result = engine->currentContext_->getResult(ruleName);
-                
-                // Create return table
-                lua_newtable(L);
-                if (result.has_value()) {
-                    lua_pushboolean(L, result->success);
-                    lua_setfield(L, -2, "success");
-                    lua_pushstring(L, result->ruleName.c_str());
-                    lua_setfield(L, -2, "ruleId");
-                } else {
-                    lua_pushboolean(L, false);
-                    lua_setfield(L, -2, "success");
-                    lua_pushstring(L, ruleName.c_str());
-                    lua_setfield(L, -2, "ruleId");
-                }
-                
-                return 1;  // Return the table
-            }, 1);
-            
+            lua_pushcclosure(
+                L,
+                [](lua_State* L) -> int {
+                    // Get the engine pointer from upvalue
+                    auto* engine = static_cast<LuaEngine*>(lua_touserdata(L, lua_upvalueindex(1)));
+                    if (!engine || !engine->currentContext_) {
+                        lua_pushnil(L);
+                        return 1;
+                    }
+
+                    // Get the rule name argument
+                    std::string ruleName;
+                    if (lua_isstring(L, 1)) {
+                        ruleName = lua_tostring(L, 1);
+                    } else if (lua_isnumber(L, 1)) {
+                        ruleName = std::to_string(static_cast<int>(lua_tonumber(L, 1)));
+                    } else {
+                        ruleName = "";
+                    }
+
+                    // Get the result from context
+                    auto result = engine->currentContext_->getResult(ruleName);
+
+                    // Create return table
+                    lua_newtable(L);
+                    if (result.has_value()) {
+                        lua_pushboolean(L, result->success);
+                        lua_setfield(L, -2, "success");
+                        lua_pushstring(L, result->ruleName.c_str());
+                        lua_setfield(L, -2, "ruleId");
+                    } else {
+                        lua_pushboolean(L, false);
+                        lua_setfield(L, -2, "success");
+                        lua_pushstring(L, ruleName.c_str());
+                        lua_setfield(L, -2, "ruleId");
+                    }
+
+                    return 1; // Return the table
+                },
+                1);
+
             // Set context.getResult = function
             lua_settable(L, -3);
         }
-        lua_pop(L, 1);  // Pop the context table
+        lua_pop(L, 1); // Pop the context table
     }
 }
 
 void LuaEngine::registerPredicates() {
-    backend_->registerPredicate("isNotNull", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.empty()) return false;
-        return !args[0]->isNil();
-    });
-    backend_->registerPredicate("isNull", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.empty()) return true;
-        return args[0]->isNil();
-    });
-    backend_->registerPredicate("isEmpty", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.empty()) return true;
-        return args[0]->toString().empty();
-    });
-    backend_->registerPredicate("isNotEmpty", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.empty()) return false;
-        return !args[0]->toString().empty();
-    });
-    backend_->registerPredicate("inRange", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 3) return false;
-        double value = args[0]->toNumber();
-        double min = args[1]->toNumber();
-        double max = args[2]->toNumber();
-        return value >= min && value <= max;
-    });
-    backend_->registerPredicate("matchesRegex", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2) return false;
-        std::string str = args[0]->toString();
-        std::string pattern = args[1]->toString();
-        return str.find(pattern) != std::string::npos;
-    });
-    backend_->registerPredicate("startsWith", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2) return false;
-        std::string str = args[0]->toString();
-        std::string prefix = args[1]->toString();
-        return str.size() >= prefix.size() && str.compare(0, prefix.size(), prefix) == 0;
-    });
-    backend_->registerPredicate("endsWith", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2) return false;
-        std::string str = args[0]->toString();
-        std::string suffix = args[1]->toString();
-        return str.size() >= suffix.size() && str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
-    });
-    backend_->registerPredicate("hasLength", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2) return false;
-        return args[0]->toString().length() == static_cast<size_t>(args[1]->toInteger());
-    });
-    backend_->registerPredicate("hasMinLength", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2) return false;
-        return args[0]->toString().length() >= static_cast<size_t>(args[1]->toInteger());
-    });
-    backend_->registerPredicate("hasMaxLength", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2) return false;
-        return args[0]->toString().length() <= static_cast<size_t>(args[1]->toInteger());
-    });
-    backend_->registerPredicate("countEquals", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2 || !args[0]->isTable()) return false;
-        size_t expected = static_cast<size_t>(args[1]->toInteger());
-        return args[0]->length() == expected;
-    });
-    backend_->registerPredicate("countGreaterThan", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2 || !args[0]->isTable()) return false;
-        size_t count = static_cast<size_t>(args[1]->toInteger());
-        return args[0]->length() > count;
-    });
-    backend_->registerPredicate("countLessThan", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2 || !args[0]->isTable()) return false;
-        size_t count = static_cast<size_t>(args[1]->toInteger());
-        return args[0]->length() < count;
-    });
-    backend_->registerPredicate("contains", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-        if (args.size() < 2 || !args[0]->isTable()) return false;
-        auto keys = args[0]->keys();
-        std::string searchStr = args[1]->toString();
-        for (const auto& key : keys) {
-            auto val = args[0]->get(key);
-            if (val->toString() == searchStr) return true;
-        }
-        return false;
-    });
+    backend_->registerPredicate("isNotNull",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.empty())
+                                        return false;
+                                    return !args[0]->isNil();
+                                });
+    backend_->registerPredicate("isNull",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.empty())
+                                        return true;
+                                    return args[0]->isNil();
+                                });
+    backend_->registerPredicate("isEmpty",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.empty())
+                                        return true;
+                                    return args[0]->toString().empty();
+                                });
+    backend_->registerPredicate("isNotEmpty",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.empty())
+                                        return false;
+                                    return !args[0]->toString().empty();
+                                });
+    backend_->registerPredicate("inRange",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 3)
+                                        return false;
+                                    double value = args[0]->toNumber();
+                                    double min = args[1]->toNumber();
+                                    double max = args[2]->toNumber();
+                                    return value >= min && value <= max;
+                                });
+    backend_->registerPredicate("matchesRegex",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2)
+                                        return false;
+                                    std::string str = args[0]->toString();
+                                    std::string pattern = args[1]->toString();
+                                    return str.find(pattern) != std::string::npos;
+                                });
+    backend_->registerPredicate("startsWith",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2)
+                                        return false;
+                                    std::string str = args[0]->toString();
+                                    std::string prefix = args[1]->toString();
+                                    return str.size() >= prefix.size() && str.compare(0, prefix.size(), prefix) == 0;
+                                });
+    backend_->registerPredicate(
+        "endsWith", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+            if (args.size() < 2)
+                return false;
+            std::string str = args[0]->toString();
+            std::string suffix = args[1]->toString();
+            return str.size() >= suffix.size() && str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
+        });
+    backend_->registerPredicate("hasLength",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2)
+                                        return false;
+                                    return args[0]->toString().length() == static_cast<size_t>(args[1]->toInteger());
+                                });
+    backend_->registerPredicate("hasMinLength",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2)
+                                        return false;
+                                    return args[0]->toString().length() >= static_cast<size_t>(args[1]->toInteger());
+                                });
+    backend_->registerPredicate("hasMaxLength",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2)
+                                        return false;
+                                    return args[0]->toString().length() <= static_cast<size_t>(args[1]->toInteger());
+                                });
+    backend_->registerPredicate("countEquals",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2 || !args[0]->isTable())
+                                        return false;
+                                    size_t expected = static_cast<size_t>(args[1]->toInteger());
+                                    return args[0]->length() == expected;
+                                });
+    backend_->registerPredicate("countGreaterThan",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2 || !args[0]->isTable())
+                                        return false;
+                                    size_t count = static_cast<size_t>(args[1]->toInteger());
+                                    return args[0]->length() > count;
+                                });
+    backend_->registerPredicate("countLessThan",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2 || !args[0]->isTable())
+                                        return false;
+                                    size_t count = static_cast<size_t>(args[1]->toInteger());
+                                    return args[0]->length() < count;
+                                });
+    backend_->registerPredicate("contains",
+                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
+                                    if (args.size() < 2 || !args[0]->isTable())
+                                        return false;
+                                    auto keys = args[0]->keys();
+                                    std::string searchStr = args[1]->toString();
+                                    for (const auto& key : keys) {
+                                        auto val = args[0]->get(key);
+                                        if (val->toString() == searchStr)
+                                            return true;
+                                    }
+                                    return false;
+                                });
 }
 
 lua_State* LuaEngine::luaState() const noexcept {
@@ -549,14 +624,13 @@ std::string LuaEngine::makeBackendId(int ref) const {
 
 std::optional<int> LuaEngine::compileExpression(const std::string& expression) {
     if (maxExpressionLength_ > 0 && expression.size() > maxExpressionLength_) {
-        throw RuleCompilationException(
-            "Expression exceeds maximum length of " + std::to_string(maxExpressionLength_) + 
-            " characters (was " + std::to_string(expression.size()) + ")");
+        throw RuleCompilationException("Expression exceeds maximum length of " + std::to_string(maxExpressionLength_)
+                                       + " characters (was " + std::to_string(expression.size()) + ")");
     }
 
     // Empty or whitespace-only expressions are not compilable
-    if (expression.empty() ||
-        std::all_of(expression.begin(), expression.end(), [](unsigned char c) { return std::isspace(c); })) {
+    if (expression.empty()
+        || std::all_of(expression.begin(), expression.end(), [](unsigned char c) { return std::isspace(c); })) {
         return std::nullopt;
     }
 
@@ -569,7 +643,8 @@ std::optional<int> LuaEngine::compileExpression(const std::string& expression) {
         size_t memKB = getMemoryUsageKB();
         if (memKB > autoResetThresholdKB_) {
             if (logger_) {
-                logger_->warn("Lua state memory ({} KB) exceeded threshold ({} KB). Triggering state reset.", memKB, autoResetThresholdKB_);
+                logger_->warn("Lua state memory ({} KB) exceeded threshold ({} KB). Triggering state reset.", memKB,
+                              autoResetThresholdKB_);
             }
             resetState();
         }
@@ -604,9 +679,8 @@ std::optional<int> LuaEngine::compileAction(const std::string& action) {
     }
 
     if (maxExpressionLength_ > 0 && action.size() > maxExpressionLength_) {
-        throw RuleCompilationException(
-            "Action exceeds maximum length of " + std::to_string(maxExpressionLength_) + 
-            " characters (was " + std::to_string(action.size()) + ")");
+        throw RuleCompilationException("Action exceeds maximum length of " + std::to_string(maxExpressionLength_)
+                                       + " characters (was " + std::to_string(action.size()) + ")");
     }
 
     std::vector<std::string> params = extractParameterNames(action);
@@ -615,7 +689,8 @@ std::optional<int> LuaEngine::compileAction(const std::string& action) {
         size_t memKB = getMemoryUsageKB();
         if (memKB > autoResetThresholdKB_) {
             if (logger_) {
-                logger_->warn("Lua state memory ({} KB) exceeded threshold ({} KB). Triggering state reset.", memKB, autoResetThresholdKB_);
+                logger_->warn("Lua state memory ({} KB) exceeded threshold ({} KB). Triggering state reset.", memKB,
+                              autoResetThresholdKB_);
             }
             resetState();
         }
@@ -652,7 +727,8 @@ std::optional<int> LuaEngine::compileCoroutine(const std::string& expression) {
         size_t memKB = getMemoryUsageKB();
         if (memKB > autoResetThresholdKB_) {
             if (logger_) {
-                logger_->warn("Lua state memory ({} KB) exceeded threshold ({} KB). Triggering state reset.", memKB, autoResetThresholdKB_);
+                logger_->warn("Lua state memory ({} KB) exceeded threshold ({} KB). Triggering state reset.", memKB,
+                              autoResetThresholdKB_);
             }
             resetState();
         }
@@ -684,10 +760,8 @@ std::optional<int> LuaEngine::compileCoroutine(const std::string& expression) {
     return ref;
 }
 
-std::vector<std::pair<std::string, std::any>> LuaEngine::buildParamPairs(
-    int /*ref*/,
-    const std::vector<RuleParameter>& parameters)
-{
+std::vector<std::pair<std::string, std::any>> LuaEngine::buildParamPairs(int /*ref*/,
+                                                                         const std::vector<RuleParameter>& parameters) {
     std::vector<std::pair<std::string, std::any>> pairs;
 
     // Always set every parameter that was actually supplied at runtime.
@@ -705,17 +779,22 @@ std::vector<std::pair<std::string, std::any>> LuaEngine::buildParamPairs(
 
 std::any LuaEngine::luaValueToAny(const LuaValue& value) const {
     switch (value.type()) {
-        case LuaType::Boolean: return value.toBool();
-        case LuaType::Number: return value.toNumber();
-        case LuaType::Integer: return static_cast<int>(value.toInteger());
-        case LuaType::String: return value.toString();
-        default: return std::any{};
+    case LuaType::Boolean:
+        return value.toBool();
+    case LuaType::Number:
+        return value.toNumber();
+    case LuaType::Integer:
+        return static_cast<int>(value.toInteger());
+    case LuaType::String:
+        return value.toString();
+    default:
+        return std::any{};
     }
 }
 
 bool LuaEngine::resumeCoroutine(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context) {
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
-    
+
     std::shared_lock<std::shared_mutex> lock(registryMutex_);
     auto handleIt = coroutineHandles_.find(ref);
     if (handleIt == coroutineHandles_.end() || !handleIt->second) {
@@ -728,27 +807,27 @@ bool LuaEngine::resumeCoroutine(int ref, const std::vector<RuleParameter>& param
     lock.unlock();
 
     setupContextTable(context);
-    
+
     // Set parameters as globals before resuming
     auto pairs = buildParamPairs(ref, parameters);
-    
+
     // Set registered object types as globals
     for (const auto& param : parameters) {
         if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
             backend_->setRegisteredTypeGlobal(param.name, param.type.value(), param.value, &typeRegistry_);
-            auto pit = std::remove_if(pairs.begin(), pairs.end(),
-                [&param](const auto& p) { return p.first == param.name; });
+            auto pit =
+                std::remove_if(pairs.begin(), pairs.end(), [&param](const auto& p) { return p.first == param.name; });
             pairs.erase(pit, pairs.end());
         }
     }
-    
+
     for (const auto& [name, value] : pairs) {
         auto lv = anyToLuaValue(*backend_, value);
         backend_->setGlobal(name, *lv);
     }
 
     bool finished = backend_->resumeCoroutine(handle);
-    
+
     // Clear parameter globals
     for (const auto& [name, _] : pairs) {
         backend_->setGlobal(name, *backend_->makeNil());
@@ -768,9 +847,10 @@ bool LuaEngine::isCoroutine(int ref) const {
     return coroutineRegistry_.contains(ref);
 }
 
-bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context, std::optional<std::chrono::milliseconds> timeout) {
+bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
+                                   std::optional<std::chrono::milliseconds> timeout) {
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
-    
+
     std::shared_lock<std::shared_mutex> lock(registryMutex_);
     auto it = refToBackendId_.find(ref);
     if (it == refToBackendId_.end()) {
@@ -782,14 +862,13 @@ bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& pa
     setupContextTable(context);
     auto pairs = buildParamPairs(ref, parameters);
 
-
     // Set registered object types as globals
     for (const auto& param : parameters) {
         if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
             backend_->setRegisteredTypeGlobal(param.name, param.type.value(), param.value, &typeRegistry_);
             // Remove from pairs so backend doesn't try to convert it
-            auto pit = std::remove_if(pairs.begin(), pairs.end(),
-                [&param](const auto& p) { return p.first == param.name; });
+            auto pit =
+                std::remove_if(pairs.begin(), pairs.end(), [&param](const auto& p) { return p.first == param.name; });
             pairs.erase(pit, pairs.end());
         }
     }
@@ -826,9 +905,10 @@ bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& pa
     return result->toBool();
 }
 
-void LuaEngine::executeAction(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context, std::optional<std::chrono::milliseconds> timeout) {
+void LuaEngine::executeAction(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
+                              std::optional<std::chrono::milliseconds> timeout) {
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
-    
+
     std::shared_lock<std::shared_mutex> lock(registryMutex_);
     auto it = refToBackendId_.find(ref);
     if (it == refToBackendId_.end()) {
@@ -844,8 +924,8 @@ void LuaEngine::executeAction(int ref, const std::vector<RuleParameter>& paramet
     for (const auto& param : parameters) {
         if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
             backend_->setRegisteredTypeGlobal(param.name, param.type.value(), param.value, &typeRegistry_);
-            auto pit = std::remove_if(pairs.begin(), pairs.end(),
-                [&param](const auto& p) { return p.first == param.name; });
+            auto pit =
+                std::remove_if(pairs.begin(), pairs.end(), [&param](const auto& p) { return p.first == param.name; });
             pairs.erase(pit, pairs.end());
         }
     }
@@ -891,13 +971,13 @@ std::optional<std::any> LuaEngine::await(int ref, const std::vector<RuleParamete
     do {
         completed = resumeCoroutine(ref, parameters, context);
     } while (!completed);
-    
+
     std::shared_lock<std::shared_mutex> lock(registryMutex_);
     auto handleIt = coroutineHandles_.find(ref);
     if (handleIt == coroutineHandles_.end() || !handleIt->second) {
         return std::nullopt;
     }
-    
+
     // Resume one more time to get the final return value
     // Actually, the coroutine is already dead after the loop above.
     // The backend's resumeCoroutine should have returned the final value.
@@ -924,7 +1004,8 @@ void LuaEngine::releaseRef(int ref) {
 
 void LuaEngine::discoverCallbacks(const std::vector<std::string>& actions) {
     for (const auto& action : actions) {
-        if (action.empty()) continue;
+        if (action.empty())
+            continue;
 
         size_t pos = 0;
         while ((pos = action.find("callbacks.", pos)) != std::string::npos) {
@@ -934,8 +1015,10 @@ void LuaEngine::discoverCallbacks(const std::vector<std::string>& actions) {
             if (end != std::string::npos) {
                 std::string name = action.substr(pos, end - pos);
 
-                while (!name.empty() && std::isspace(name.back())) name.pop_back();
-                while (!name.empty() && std::isspace(name.front())) name.erase(name.begin());
+                while (!name.empty() && std::isspace(name.back()))
+                    name.pop_back();
+                while (!name.empty() && std::isspace(name.front()))
+                    name.erase(name.begin());
 
                 if (!name.empty() && !actionCallbacks_.hasHandler(name)) {
                     actionCallbacks_.registerStub(name);
@@ -958,7 +1041,8 @@ void LuaEngine::resetState() {
 
     if (logger_) {
         size_t memBefore = getMemoryUsageKBUnsafe();
-        logger_->info("Resetting Lua state. Memory before: {} KB, compiled refs: {}, compile count: {}", memBefore, refToBackendId_.size(), compileCount_.load());
+        logger_->info("Resetting Lua state. Memory before: {} KB, compiled refs: {}, compile count: {}", memBefore,
+                      refToBackendId_.size(), compileCount_.load());
     }
 
     {

@@ -3,17 +3,17 @@
 
 #include <fastrules.hpp>
 #include <fastrules/json_loader.hpp>
-#include <iostream>
-#include <fstream>
 #include <filesystem>
+#include <fstream>
+#include <iostream>
 
 using namespace fastrules;
 
 static std::string readFile(const std::string& path) {
     std::ifstream file(path);
-    if (!file) throw std::runtime_error("Cannot open: " + path);
-    return std::string((std::istreambuf_iterator<char>(file)),
-                        std::istreambuf_iterator<char>());
+    if (!file)
+        throw std::runtime_error("Cannot open: " + path);
+    return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 }
 
 int main() {
@@ -29,7 +29,11 @@ int main() {
         std::cout << "  Rules: " << workflow.rules.size() << "\n";
 
         // Execute with sample customer
-        struct Customer { int age; std::string name; bool isActive; };
+        struct Customer {
+            int age;
+            std::string name;
+            bool isActive;
+        };
         engine.registerType<Customer>("Customer", [](auto& reg) {
             reg.bind("age", &Customer::age);
             reg.bind("name", &Customer::name);
@@ -42,10 +46,9 @@ int main() {
 
         workflow.compile(engine);
         auto results = workflow.execute(engine, params);
-        
+
         for (const auto& result : results) {
-            std::cout << "Rule " << result.ruleName << ": "
-                      << (result.isSuccess() ? "PASS" : "FAIL") << "\n";
+            std::cout << "Rule " << result.ruleName << ": " << (result.isSuccess() ? "PASS" : "FAIL") << "\n";
         }
 
         return 0;

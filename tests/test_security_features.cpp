@@ -1,35 +1,37 @@
 /**
  * @file test_security_features.cpp
  * @brief Security feature tests
- * 
+ *
  * Tests cover:
  * - Expression/action length limits
  * - Enum registration
  * - Logging support
- * 
+ *
  * These tests verify security-related features of the LuaEngine
  * such as preventing DoS via overly long expressions.
- * 
+ *
  * Test Framework: doctest
  */
 
 #include <doctest/doctest.h>
 #include <fastrules.hpp>
-#include <spdlog/sinks/ostream_sink.h>
 #include <iostream>
+#include <spdlog/sinks/ostream_sink.h>
 #include <thread>
 
 using namespace fastrules;
 
 TEST_CASE("LuaEngine expression length limit") {
     LuaEngine engine;
-    engine.setMaxExpressionLength(50);  // Very small limit for testing
+    engine.setMaxExpressionLength(50); // Very small limit for testing
 
     // Short expression should compile fine
-    REQUIRE_NOTHROW([&](){ (void)engine.compileExpression("true"); }());
+    REQUIRE_NOTHROW([&]() { (void)engine.compileExpression("true"); }());
 
     // Long expression should fail
-    REQUIRE_THROWS_AS([&](){ (void)engine.compileExpression("this_is_a_very_long_expression_that_exceeds_the_limit_by_a_lot"); }(), RuleCompilationException);
+    REQUIRE_THROWS_AS(
+        [&]() { (void)engine.compileExpression("this_is_a_very_long_expression_that_exceeds_the_limit_by_a_lot"); }(),
+        RuleCompilationException);
 }
 
 TEST_CASE("LuaEngine action length limit") {
@@ -37,10 +39,12 @@ TEST_CASE("LuaEngine action length limit") {
     engine.setMaxExpressionLength(50);
 
     // Short action should compile
-    REQUIRE_NOTHROW([&](){ (void)engine.compileAction("x = 1"); }());
+    REQUIRE_NOTHROW([&]() { (void)engine.compileAction("x = 1"); }());
 
     // Long action should fail
-    REQUIRE_THROWS_AS([&](){ (void)engine.compileAction("this_is_a_very_long_action_that_exceeds_the_limit_by_a_lot"); }(), RuleCompilationException);
+    REQUIRE_THROWS_AS(
+        [&]() { (void)engine.compileAction("this_is_a_very_long_action_that_exceeds_the_limit_by_a_lot"); }(),
+        RuleCompilationException);
 }
 
 TEST_CASE("LuaEngine enum registration") {
@@ -58,7 +62,7 @@ TEST_CASE("LuaEngine enum registration") {
     // Test that enum values are accessible
     // sol::state& lua = engine.state();  // Removed: state() is sol2-only
     // For now, skip sol2-specific enum binding test
-    REQUIRE(true);  // placeholder
+    REQUIRE(true); // placeholder
 }
 
 TEST_CASE("LuaEngine logging support") {

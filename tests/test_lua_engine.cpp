@@ -1,7 +1,7 @@
 /**
  * @file test_lua_engine.cpp
  * @brief Unit tests for the LuaEngine class
- * 
+ *
  * Tests cover:
  * - Engine creation and destruction
  * - Expression compilation (various types)
@@ -13,7 +13,7 @@
  * - Action callback registration
  * - Timeout handling
  * - Compilation errors
- * 
+ *
  * Test Framework: doctest
  */
 
@@ -48,7 +48,7 @@ TEST_CASE("LuaEngine expression compilation") {
     }
 
     SUBCASE("Invalid syntax throws") {
-        REQUIRE_THROWS([&](){ (void)engine.compileExpression("if then"); }());
+        REQUIRE_THROWS([&]() { (void)engine.compileExpression("if then"); }());
     }
 }
 
@@ -152,10 +152,10 @@ TEST_CASE("LuaEngine coroutine support") {
     SUBCASE("Coroutine is not regular expression") {
         auto coroRef = engine.compileCoroutine("true");
         auto exprRef = engine.compileExpression("true");
-        
+
         REQUIRE(engine.isCoroutine(coroRef.value()));
         REQUIRE_FALSE(engine.isCoroutine(exprRef.value()));
-        
+
         engine.releaseRef(coroRef.value());
         engine.releaseRef(exprRef.value());
     }
@@ -171,7 +171,7 @@ TEST_CASE("LuaEngine coroutine support") {
         auto ref = engine.compileCoroutine("x > 10");
         std::vector<RuleParameter> params;
         params.emplace_back("x", 15);
-        
+
         auto status = engine.resumeCoroutine(ref.value(), params, ctx);
         REQUIRE(status == true);
         engine.releaseRef(ref.value());
@@ -180,16 +180,16 @@ TEST_CASE("LuaEngine coroutine support") {
     SUBCASE("Clone engine for thread safety") {
         auto ref = engine.compileExpression("true");
         auto cloned = engine.clone();
-        
+
         REQUIRE(cloned != nullptr);
         REQUIRE(cloned->luaState() != engine.luaState());
-        
+
         // Clone should work independently
         auto clonedRef = cloned->compileExpression("false");
         RuleContext clonedCtx;
         bool result = cloned->evaluateExpression(clonedRef.value(), {}, clonedCtx);
         REQUIRE(result == false);
-        
+
         engine.releaseRef(ref.value());
         cloned->releaseRef(clonedRef.value());
     }

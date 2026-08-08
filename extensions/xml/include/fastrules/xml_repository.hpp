@@ -1,9 +1,9 @@
 #pragma once
 
 #include <fastrules/repository.hpp>
-#include <pugixml.hpp>
 #include <filesystem>
 #include <mutex>
+#include <pugixml.hpp>
 
 namespace fastrules {
 namespace ext {
@@ -31,7 +31,7 @@ namespace ext {
  * </rules>
  */
 class XmlRuleRepository : public IRuleRepository {
-public:
+  public:
     explicit XmlRuleRepository(const std::filesystem::path& filepath);
 
     /// Flushes pending changes, matching JsonRuleRepository's contract.
@@ -45,21 +45,23 @@ public:
     void remove(int id) override;
     bool exists(int id) override;
     size_t count() override;
-    
+
     void flush();
-    std::filesystem::path filepath() const { return filepath_; }
-    
+    std::filesystem::path filepath() const {
+        return filepath_;
+    }
+
     /**
      * Export to string (useful for debugging or transmission).
      */
     std::string toString() const;
 
-private:
+  private:
     std::filesystem::path filepath_;
     pugi::xml_document doc_;
     bool dirty_ = false;
     mutable std::mutex mutex_;
-    
+
     void load();
     void write();
     void ruleToXml(const Rule& rule, pugi::xml_node& parent) const;
@@ -70,25 +72,27 @@ private:
  * XML file-based implementation of IWorkflowRepository.
  */
 class XmlWorkflowRepository : public IWorkflowRepository {
-public:
+  public:
     explicit XmlWorkflowRepository(const std::filesystem::path& filepath);
     ~XmlWorkflowRepository() override = default;
-    
+
     void save(const Workflow& workflow) override;
     std::optional<Workflow> findById(int id) override;
     std::vector<Workflow> findAll() override;
     void remove(int id) override;
     bool exists(int id) override;
     size_t count() override;
-    
-    void flush();
-    std::filesystem::path filepath() const { return filepath_; }
 
-private:
+    void flush();
+    std::filesystem::path filepath() const {
+        return filepath_;
+    }
+
+  private:
     std::filesystem::path filepath_;
     pugi::xml_document doc_;
     bool dirty_ = false;
-    
+
     void load();
     void write();
 };

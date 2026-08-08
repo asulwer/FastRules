@@ -32,25 +32,25 @@
  */
 
 #include "fastrules/workflow.hpp"
-#include "fastrules/lua_engine.hpp"
-#include "fastrules/rule_context.hpp"
-#include "fastrules/rule.hpp"
-#include "fastrules/streaming_result.hpp"
 #include "fastrules/logger.hpp"
+#include "fastrules/lua_engine.hpp"
+#include "fastrules/rule.hpp"
+#include "fastrules/rule_context.hpp"
+#include "fastrules/streaming_result.hpp"
 
 #include <algorithm>
-#include <stdexcept>
-#include <queue>
-#include <unordered_set>
-#include <future>
-#include <thread>
-#include <chrono>
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <mutex>
+#include <queue>
+#include <stdexcept>
+#include <thread>
+#include <unordered_set>
 
 // Platform-specific intrinsics for spin-wait
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
-    #include <intrin.h>  // For _mm_pause on MSVC x86/x64
+#include <intrin.h> // For _mm_pause on MSVC x86/x64
 #endif
 
 namespace fastrules {
@@ -129,14 +129,15 @@ void Workflow::compile(LuaEngine& engine) {
     // Pre-create engine clone pool for parallel execution
     // Pool size = number of threads or hardware concurrency, min 2
     size_t poolSize = std::thread::hardware_concurrency();
-    if (poolSize < 2) poolSize = 2;
-    
+    if (poolSize < 2)
+        poolSize = 2;
+
     log->debug("Creating engine clone pool with {} clones for workflow {}", poolSize, workflowName);
-    
+
     // Clear and rebuild the engine storage
     enginePoolStorage_.clear();
     enginePoolStorage_.reserve(poolSize);
-    
+
     // Create engine clones and compile rules into them
     for (size_t i = 0; i < poolSize; ++i) {
         auto clone = engine.clone();
@@ -146,7 +147,7 @@ void Workflow::compile(LuaEngine& engine) {
         }
         enginePoolStorage_.push_back(std::move(clone));
     }
-    
+
     // Initialize the engine pool with the engines
     // We pass the storage which contains unique_ptrs, but the pool stores raw pointers
     // The pool doesn't own the memory - Workflow owns the engines in enginePoolStorage_
@@ -154,7 +155,7 @@ void Workflow::compile(LuaEngine& engine) {
     for (const auto& enginePtr : enginePoolStorage_) {
         enginePool_->push(enginePtr.get());
     }
-    
+
     useEnginePool_ = true;
 
     log->info("Workflow {} compiled successfully ({} engine clones ready, pool initialized)", workflowName, poolSize);
@@ -176,7 +177,8 @@ void Workflow::compileParallel(LuaEngine& engine, size_t numThreads) {
     // Determine number of threads
     if (numThreads == 0) {
         numThreads = std::thread::hardware_concurrency();
-        if (numThreads == 0) numThreads = 4;  // Fallback
+        if (numThreads == 0)
+            numThreads = 4; // Fallback
     }
 
     // Don't parallelize for small workflows
@@ -201,7 +203,7 @@ void Workflow::compileParallel(LuaEngine& engine, size_t numThreads) {
     // Build dependency levels for parallel compilation
     // Rules at the same level can be compiled concurrently
     auto levels = buildCompilationLevels();
-    
+
     log->debug("Workflow {} has {} compilation levels", workflowName, levels.size());
 
     std::atomic<bool> hasError{false};
@@ -289,11 +291,12 @@ void Workflow::compileParallel(LuaEngine& engine, size_t numThreads) {
 
     // Create engine pool for execution (same as sequential compile)
     size_t poolSize = std::thread::hardware_concurrency();
-    if (poolSize < 2) poolSize = 2;
-    
+    if (poolSize < 2)
+        poolSize = 2;
+
     enginePoolStorage_.clear();
     enginePoolStorage_.reserve(poolSize);
-    
+
     for (size_t i = 0; i < poolSize; ++i) {
         auto clone = engine.clone();
         for (auto& rule : rules) {
@@ -301,12 +304,12 @@ void Workflow::compileParallel(LuaEngine& engine, size_t numThreads) {
         }
         enginePoolStorage_.push_back(std::move(clone));
     }
-    
+
     enginePool_ = std::make_unique<EnginePool>();
     for (const auto& enginePtr : enginePoolStorage_) {
         enginePool_->push(enginePtr.get());
     }
-    
+
     useEnginePool_ = true;
     compiled_ = true;
 
@@ -367,7 +370,7 @@ std::vector<std::vector<Rule*>> Workflow::buildCompilationLevels() {
                         if (--inDegree[potentialParent->id] == 0) {
                             currentLevel.push_back(potentialParent.get());
                         }
-                        break;  // count each parent/child edge once
+                        break; // count each parent/child edge once
                     }
                 }
             }
@@ -438,9 +441,8 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
     return results;
 }
 
-std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine,
-    const std::vector<RuleParameter>& parameters,
-    ExecutionTracer& tracer) {
+std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                                   ExecutionTracer& tracer) {
     if (!compiled_) {
         compile(engine);
     }
@@ -509,8 +511,8 @@ std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine,
         }
     }
 
-    bool overallSuccess = !results.empty() && std::all_of(results.begin(), results.end(),
-        [](const auto& r) { return r.isSuccess(); });
+    bool overallSuccess =
+        !results.empty() && std::all_of(results.begin(), results.end(), [](const auto& r) { return r.isSuccess(); });
     tracer.finish(overallSuccess);
 
     return results;
@@ -553,46 +555,44 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
 
             for (size_t i = offset; i < batchEnd; ++i) {
                 auto rule = pending[i];
-                futures.push_back(
-                    std::async(std::launch::async, [&context, &parameters, rule, this]() {
-                        RuleResult outcome;
-                        outcome.ruleName = rule->name;
-                        outcome.ruleId = rule->id;
+                futures.push_back(std::async(std::launch::async, [&context, &parameters, rule, this]() {
+                    RuleResult outcome;
+                    outcome.ruleName = rule->name;
+                    outcome.ruleId = rule->id;
 
-                        // Acquire a pre-compiled engine clone from the pool
-                        auto* threadEngine = acquireEngine();
+                    // Acquire a pre-compiled engine clone from the pool
+                    auto* threadEngine = acquireEngine();
 
-                        // Safety check: if pool exhausted, return error
-                        if (!threadEngine) {
+                    // Safety check: if pool exhausted, return error
+                    if (!threadEngine) {
+                        outcome.success = false;
+                        outcome.exception = RuleException("Failed to acquire engine from pool - timeout or pool empty");
+                        return outcome;
+                    }
+
+                    // Check dependency before execution
+                    if (rule->dependsOnRuleName.has_value()) {
+                        auto depResult = context.getResult(rule->dependsOnRuleName.value());
+                        if (!depResult.has_value() || !depResult->isSuccess()) {
                             outcome.success = false;
-                            outcome.exception = RuleException("Failed to acquire engine from pool - timeout or pool empty");
+                            outcome.exception = RuleException("Dependency failed: " + rule->dependsOnRuleName.value());
+                            releaseEngine(threadEngine);
                             return outcome;
                         }
+                    }
 
-                        // Check dependency before execution
-                        if (rule->dependsOnRuleName.has_value()) {
-                            auto depResult = context.getResult(rule->dependsOnRuleName.value());
-                            if (!depResult.has_value() || !depResult->isSuccess()) {
-                                outcome.success = false;
-                                outcome.exception = RuleException("Dependency failed: " + rule->dependsOnRuleName.value());
-                                releaseEngine(threadEngine);
-                                return outcome;
-                            }
-                        }
-
-                        try {
-                            // Execute with the cloned engine (no mutex contention!)
-                            outcome = rule->execute(*threadEngine, context, parameters);
-                        } catch (...) {
-                            releaseEngine(threadEngine);
-                            throw;
-                        }
-
-                        // Release engine back to the pool
+                    try {
+                        // Execute with the cloned engine (no mutex contention!)
+                        outcome = rule->execute(*threadEngine, context, parameters);
+                    } catch (...) {
                         releaseEngine(threadEngine);
-                        return outcome;
-                    })
-                );
+                        throw;
+                    }
+
+                    // Release engine back to the pool
+                    releaseEngine(threadEngine);
+                    return outcome;
+                }));
             }
 
             // Collect results from this batch
@@ -620,36 +620,37 @@ LuaEngine* Workflow::acquireEngine() {
         if (engine) {
             return engine;
         }
-        
+
         // Slow path: wait with timeout
         engine = enginePool_->tryPop(std::chrono::milliseconds(100));
         if (engine) {
             return engine;
         }
-        
+
         // Timeout - log warning and return nullptr
         auto log = fastrules::logger();
         if (log) {
-            log->warn("Timeout waiting for engine from pool (pool size: {})", 
-                       enginePoolStorage_.size());
+            log->warn("Timeout waiting for engine from pool (pool size: {})", enginePoolStorage_.size());
         }
         return nullptr;
     }
-    
+
     // Legacy fallback: should not reach here if compiled properly
     return nullptr;
 }
 
 void Workflow::releaseEngine(LuaEngine* engine) {
-    if (!engine) return;
-    
+    if (!engine)
+        return;
+
     if (useEnginePool_ && enginePool_) {
         // Push back to engine pool
         enginePool_->push(engine);
     }
 }
 
-std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*/, const std::vector<RuleParameter>& parameters) {
+std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*/,
+                                                            const std::vector<RuleParameter>& parameters) {
     // Use a pre-compiled engine clone from the workflow's own pool. The
     // caller-supplied engine is ignored because the future must outlive this
     // call and cannot safely reference caller-owned objects. The workflow must
@@ -679,7 +680,7 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
     if (!compiled_) {
         compile(engine);
     }
-    
+
     // Auto-detection mode: occasionally test both strategies and update threshold
     if (autoDetectThreshold_ && rules.size() > 2) {
         // Every 100 executions, test if threshold should change
@@ -689,22 +690,24 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
             auto start = std::chrono::high_resolution_clock::now();
             auto seqResults = execute(engine, parameters);
             auto seqEnd = std::chrono::high_resolution_clock::now();
-            double seqTime = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(seqEnd - start).count());
-            
+            double seqTime =
+                static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(seqEnd - start).count());
+
             // Update rolling average for sequential
             sequentialAvgTime_ = (sequentialAvgTime_ * sequentialRuns_ + seqTime) / (sequentialRuns_ + 1);
             sequentialRuns_++;
-            
+
             // Test parallel execution time
             start = std::chrono::high_resolution_clock::now();
             auto parResults = executeParallel(engine, parameters);
             auto parEnd = std::chrono::high_resolution_clock::now();
-            double parTime = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(parEnd - start).count());
-            
+            double parTime =
+                static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(parEnd - start).count());
+
             // Update rolling average for parallel
             parallelAvgTime_ = (parallelAvgTime_ * parallelRuns_ + parTime) / (parallelRuns_ + 1);
             parallelRuns_++;
-            
+
             // Adjust threshold based on which is faster
             if (sequentialAvgTime_ < parallelAvgTime_ * 0.8) {
                 // Sequential is significantly faster, increase threshold
@@ -713,16 +716,16 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
                 // Parallel is significantly faster, decrease threshold
                 adaptiveThreshold_ = std::max(adaptiveThreshold_ - 1, size_t(2));
             }
-            
+
             return seqTime < parTime ? seqResults : parResults;
         }
     }
-    
+
     // Normal execution based on current threshold
     if (rules.size() <= adaptiveThreshold_) {
-        return execute(engine, parameters);        // Sequential - avoid thread overhead
+        return execute(engine, parameters); // Sequential - avoid thread overhead
     } else {
-        return executeParallel(engine, parameters);  // Parallel - maximize concurrency
+        return executeParallel(engine, parameters); // Parallel - maximize concurrency
     }
 }
 
@@ -743,8 +746,7 @@ StreamingResult Workflow::executeStreaming(LuaEngine& engine, const std::vector<
     auto order = std::make_shared<std::vector<std::shared_ptr<Rule>>>(resolveExecutionOrder());
     LuaEngine* enginePtr = &engine;
 
-    return StreamingResult([enginePtr, parameters, order,
-                            ctx = std::make_shared<RuleContext>(),
+    return StreamingResult([enginePtr, parameters, order, ctx = std::make_shared<RuleContext>(),
                             idx = std::make_shared<size_t>(0)]() mutable -> std::optional<RuleResult> {
         // Find next rule to execute
         while (*idx < order->size()) {
@@ -830,9 +832,8 @@ std::vector<std::vector<std::shared_ptr<Rule>>> Workflow::buildDependencyLevels(
         }
 
         // Sort level by priority, keeping insertion order for equal priorities.
-        std::stable_sort(level.begin(), level.end(), [](const auto& a, const auto& b) {
-            return a->priority < b->priority;
-        });
+        std::stable_sort(level.begin(), level.end(),
+                         [](const auto& a, const auto& b) { return a->priority < b->priority; });
 
         // Remove processed rules and update in-degrees
         for (const auto& rule : level) {
@@ -923,8 +924,7 @@ void Workflow::collectActions(const std::vector<std::shared_ptr<Rule>>& ruleList
 // Workflow Builder implementation
 // ============================================================================
 
-Workflow::Builder::Builder(int workflowId)
-    : workflow_(std::make_unique<Workflow>()) {
+Workflow::Builder::Builder(int workflowId) : workflow_(std::make_unique<Workflow>()) {
     workflow_->id = workflowId;
 }
 
@@ -953,13 +953,13 @@ Workflow Workflow::Builder::build() {
 
 std::string Workflow::toGraph() const {
     std::ostringstream oss;
-    
+
     // DOT graph header
     oss << "digraph Workflow {\n";
     oss << "  rankdir=TB;\n";
     oss << "  node [shape=box, style=filled, fillcolor=lightblue];\n";
     oss << "  edge [arrowhead=vee];\n\n";
-    
+
     // Graph title
     oss << "  label=\"Workflow " << id;
     if (!description.empty()) {
@@ -967,60 +967,61 @@ std::string Workflow::toGraph() const {
     }
     oss << "\";\n";
     oss << "  labelloc=t;\n\n";
-    
+
     // Collect all rules (including nested children)
-    std::function<void(const std::vector<std::shared_ptr<Rule>>&)> collectRules = 
+    std::function<void(const std::vector<std::shared_ptr<Rule>>&)> collectRules =
         [&](const std::vector<std::shared_ptr<Rule>>& ruleList) {
-        for (const auto& rule : ruleList) {
-            // Add rule node
-            oss << "  \"rule_" << rule->id << "\" [label=\"Rule " << rule->id;
-            if (!rule->description.empty()) {
-                oss << "\\n" << rule->description;
-            }
-            // Show expression snippet
-            if (!rule->expression.empty()) {
-                std::string expr = rule->expression;
-                if (expr.length() > 30) expr = expr.substr(0, 27) + "...";
-                std::string newline = "\\n";
-                std::string quote = "\"";
-                oss << newline << "[" << quote << expr << " " << quote << "]";
-            }
-            // Color inactive rules differently
-            if (!rule->isActive) {
-                oss << "\", fillcolor=gray, fontcolor=white";
-            }
-            oss << "\"];\n";
-            
-            // Add dependency edges
-            if (rule->dependsOnRuleName.has_value()) {
-                // Find parent ID by name
-                int parentId = -1;
-                for (const auto& r : rules) {
-                    if (r->name == rule->dependsOnRuleName.value()) {
-                        parentId = r->id;
-                        break;
+            for (const auto& rule : ruleList) {
+                // Add rule node
+                oss << "  \"rule_" << rule->id << "\" [label=\"Rule " << rule->id;
+                if (!rule->description.empty()) {
+                    oss << "\\n" << rule->description;
+                }
+                // Show expression snippet
+                if (!rule->expression.empty()) {
+                    std::string expr = rule->expression;
+                    if (expr.length() > 30)
+                        expr = expr.substr(0, 27) + "...";
+                    std::string newline = "\\n";
+                    std::string quote = "\"";
+                    oss << newline << "[" << quote << expr << " " << quote << "]";
+                }
+                // Color inactive rules differently
+                if (!rule->isActive) {
+                    oss << "\", fillcolor=gray, fontcolor=white";
+                }
+                oss << "\"];\n";
+
+                // Add dependency edges
+                if (rule->dependsOnRuleName.has_value()) {
+                    // Find parent ID by name
+                    int parentId = -1;
+                    for (const auto& r : rules) {
+                        if (r->name == rule->dependsOnRuleName.value()) {
+                            parentId = r->id;
+                            break;
+                        }
+                    }
+                    if (parentId != -1) {
+                        oss << "  \"rule_" << parentId << "\" -> \"rule_" << rule->id << "\"";
+                        oss << " [color=red, penwidth=2.0, label=\"depends on\"];\n";
                     }
                 }
-                if (parentId != -1) {
-                    oss << "  \"rule_" << parentId << "\" -> \"rule_" << rule->id << "\"";
-                    oss << " [color=red, penwidth=2.0, label=\"depends on\"];\n";
+
+                // Recurse into child rules
+                if (!rule->childRules.empty()) {
+                    oss << "  \"rule_" << rule->id << "\" -> {\n";
+                    for (const auto& child : rule->childRules) {
+                        oss << "    \"rule_" << child->id << "\"\n";
+                    }
+                    oss << "  } [style=dashed, label=\"parent/child\"];\n";
+                    collectRules(rule->childRules);
                 }
             }
-            
-            // Recurse into child rules
-            if (!rule->childRules.empty()) {
-                oss << "  \"rule_" << rule->id << "\" -> {\n";
-                for (const auto& child : rule->childRules) {
-                    oss << "    \"rule_" << child->id << "\"\n";
-                }
-                oss << "  } [style=dashed, label=\"parent/child\"];\n";
-                collectRules(rule->childRules);
-            }
-        }
-    };
-    
+        };
+
     collectRules(rules);
-    
+
     // Footer
     oss << "}\n";
     return oss.str();

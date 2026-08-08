@@ -1,16 +1,15 @@
 #include "fastrules/aot_compiler.hpp"
 #include "fastrules/logger.hpp"
 
-#include <lua.hpp>
-#include <fstream>
-#include <sstream>
-#include <iomanip>
 #include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <lua.hpp>
+#include <sstream>
 
 namespace fastrules {
 
-AotCompiler::AotCompiler(const std::filesystem::path& cacheDir) 
-    : cacheDirectory_(cacheDir) {
+AotCompiler::AotCompiler(const std::filesystem::path& cacheDir) : cacheDirectory_(cacheDir) {
     // Create cache directory if it doesn't exist
     if (useDiskCache_ && !cacheDirectory_.empty()) {
         try {
@@ -42,11 +41,15 @@ std::string AotCompiler::compileToBytecode(const std::string& expression, lua_St
 
     // Dump the compiled function to bytecode
     std::stringstream bytecodeStream;
-    if (lua_dump(lua, [](lua_State*, const void* data, size_t size, void* userdata) -> int {
-        auto* stream = static_cast<std::stringstream*>(userdata);
-        stream->write(static_cast<const char*>(data), size);
-        return 0;
-    }, &bytecodeStream, 0) != 0) {
+    if (lua_dump(
+            lua,
+            [](lua_State*, const void* data, size_t size, void* userdata) -> int {
+                auto* stream = static_cast<std::stringstream*>(userdata);
+                stream->write(static_cast<const char*>(data), size);
+                return 0;
+            },
+            &bytecodeStream, 0)
+        != 0) {
         lua_pop(lua, 1);
         throw std::runtime_error("Failed to dump compiled function to bytecode");
     }
@@ -67,7 +70,8 @@ const AotCompiledChunk& AotCompiler::getOrCompile(const std::string& expression,
 
     // Check disk cache if enabled
     if (useDiskCache_) {
-        std::filesystem::path cacheFile = cacheDirectory_ / (std::to_string(std::hash<std::string>{}(expression)) + ".frc");
+        std::filesystem::path cacheFile =
+            cacheDirectory_ / (std::to_string(std::hash<std::string>{}(expression)) + ".frc");
         if (std::filesystem::exists(cacheFile)) {
             try {
                 std::ifstream file(cacheFile, std::ios::binary);
@@ -99,11 +103,12 @@ const AotCompiledChunk& AotCompiler::getOrCompile(const std::string& expression,
     chunk.hitCount = 1;
 
     auto result = cache_.emplace(expression, std::move(chunk));
-    
+
     // Save to disk cache if enabled
     if (useDiskCache_) {
         try {
-            std::filesystem::path cacheFile = cacheDirectory_ / (std::to_string(std::hash<std::string>{}(expression)) + ".frc");
+            std::filesystem::path cacheFile =
+                cacheDirectory_ / (std::to_string(std::hash<std::string>{}(expression)) + ".frc");
             std::ofstream file(cacheFile, std::ios::binary);
             if (file.is_open()) {
                 file << result.first->second.bytecode;
@@ -131,7 +136,8 @@ void AotCompiler::precompile(const std::vector<std::string>& expressions, lua_St
 }
 
 void AotCompiler::saveCache() {
-    if (!useDiskCache_) return;
+    if (!useDiskCache_)
+        return;
 
     try {
         std::filesystem::path indexFile = cacheDirectory_ / "index.frc";
@@ -147,7 +153,8 @@ void AotCompiler::saveCache() {
 }
 
 void AotCompiler::loadCache() {
-    if (!useDiskCache_) return;
+    if (!useDiskCache_)
+        return;
 
     try {
         std::filesystem::path indexFile = cacheDirectory_ / "index.frc";
@@ -171,7 +178,7 @@ void AotCompiler::loadCache() {
 
 void AotCompiler::clearCache() {
     cache_.clear();
-    
+
     if (useDiskCache_) {
         try {
             for (const auto& entry : std::filesystem::directory_iterator(cacheDirectory_)) {
@@ -186,7 +193,8 @@ void AotCompiler::clearCache() {
 }
 
 std::pair<double, size_t> AotCompiler::getCacheStats() const {
-    if (cache_.empty()) return {0.0, 0};
+    if (cache_.empty())
+        return {0.0, 0};
 
     size_t totalHits = 0;
     for (const auto& [_, chunk] : cache_) {
@@ -198,7 +206,7 @@ std::pair<double, size_t> AotCompiler::getCacheStats() const {
 }
 
 std::string LuaExpressionCache::getOrCompile(const std::string& expression,
-                                            const std::function<std::string(const std::string&)>& compileFunc) {
+                                             const std::function<std::string(const std::string&)>& compileFunc) {
     auto it = cache_.find(expression);
     if (it != cache_.end()) {
         return it->second;

@@ -1,28 +1,28 @@
 /**
  * @file rate_limiter.cpp
  * @brief Sliding window rate limiter implementation
- * 
+ *
  * The RateLimiter provides per-rule execution rate limiting using a
  * sliding window algorithm. It supports both per-second and per-minute
  * limits with configurable burst capacity.
- * 
+ *
  * Design Overview:
  * - Each rule has its own RuleState with independent windows
  * - Sliding windows track timestamps of recent executions
  * - Cleanup happens lazily when checking limits (not on a separate thread)
  * - Global singleton for application-wide rate limiting
- * 
+ *
  * Thread Safety:
  * - All public methods are thread-safe
  * - Uses two-level locking: global states mutex + per-rule mutex
  * - Avoids deadlocks by always acquiring locks in the same order
- * 
+ *
  * Algorithm:
  * 1. Clean up expired entries from windows (older than 1s/1m)
  * 2. Check if current window size exceeds configured limits
  * 3. If allowed, record execution timestamp in windows
  * 4. Return whether execution is permitted
- * 
+ *
  * Memory Management:
  * - Windows grow to max(burst_size, per_minute_limit) entries
  * - Memory reclaimed lazily during cleanup
@@ -31,8 +31,8 @@
 
 #include "fastrules/rate_limiter.hpp"
 #include <chrono>
-#include <sstream>
 #include <mutex>
+#include <sstream>
 
 namespace fastrules {
 
@@ -48,17 +48,15 @@ std::once_flag RateLimiter::globalOnce_;
 
 /**
  * @brief Get the global rate limiter instance
- * 
+ *
  * Uses Meyers' singleton pattern with std::call_once for thread-safe
  * initialization. The global instance is suitable for application-wide
  * rate limiting when you don't need separate limiters per workflow.
- * 
+ *
  * @return Reference to the global RateLimiter instance
  */
 RateLimiter& RateLimiter::global() {
-    std::call_once(globalOnce_, []() {
-        globalInstance_ = std::make_unique<RateLimiter>();
-    });
+    std::call_once(globalOnce_, []() { globalInstance_ = std::make_unique<RateLimiter>(); });
     return *globalInstance_;
 }
 
@@ -68,11 +66,11 @@ RateLimiter& RateLimiter::global() {
 
 /**
  * @brief Check if rule execution is allowed, throwing on denial
- * 
+ *
  * Convenience method that calls isAllowed() and throws a RateLimitException
  * if the rate limit is exceeded. Use this when you want exceptions for flow
  * control (catch at boundary).
- * 
+ *
  * @param ruleName Name of the rule being executed
  * @throws RateLimitException if rate limit is exceeded
  */
@@ -86,17 +84,17 @@ void RateLimiter::checkAllowed(const std::string& ruleName) {
 
 /**
  * @brief Check if rule execution is permitted under current rate limits
- * 
+ *
  * Core rate limiting logic:
  * 1. Acquire locks (states mutex, then rule-specific mutex)
  * 2. Clean up expired entries from windows
  * 3. Check if current window sizes exceed configured limits
  * 4. If allowed, record execution timestamp
  * 5. Return true if permitted, false if denied
- * 
+ *
  * The sliding window approach is more accurate than token bucket for
  * bursty traffic patterns, as it tracks actual request timestamps.
- * 
+ *
  * @param ruleName Name of the rule to check
  * @return true if execution is permitted, false if rate limited
  */
@@ -105,7 +103,7 @@ bool RateLimiter::isAllowed(const std::string& ruleName) {
     std::lock_guard<std::mutex> lock(statesMutex_);
     auto it = states_.find(ruleName);
     if (it == states_.end()) {
-        return true;  // No rate limit configured for this rule
+        return true; // No rate limit configured for this rule
     }
 
     RuleState& state = it->second;
@@ -117,7 +115,7 @@ bool RateLimiter::isAllowed(const std::string& ruleName) {
 
     const auto& config = state.config;
     if (!config.isEnabled()) {
-        return true;  // Rate limiting disabled for this rule
+        return true; // Rate limiting disabled for this rule
     }
 
     auto now = std::chrono::steady_clock::now();
@@ -128,7 +126,7 @@ bool RateLimiter::isAllowed(const std::string& ruleName) {
         // Burst allows temporary spikes above sustained rate
         int burst = config.burstSize > 0 ? config.burstSize : config.maxExecutionsPerSecond;
         if (currentInSecond >= burst) {
-            return false;  // Burst limit exceeded
+            return false; // Burst limit exceeded
         }
     }
 
@@ -136,7 +134,7 @@ bool RateLimiter::isAllowed(const std::string& ruleName) {
     if (config.maxExecutionsPerMinute > 0) {
         int currentInMinute = static_cast<int>(state.minuteWindow.size());
         if (currentInMinute >= config.maxExecutionsPerMinute) {
-            return false;  // Per-minute limit exceeded
+            return false; // Per-minute limit exceeded
         }
     }
 
@@ -153,10 +151,10 @@ bool RateLimiter::isAllowed(const std::string& ruleName) {
 
 /**
  * @brief Configure rate limiting for a rule
- * 
+ *
  * Creates or updates the rate limit configuration for a rule.
  * Configuration changes take effect immediately for subsequent calls.
- * 
+ *
  * @param config Rate limit configuration (limits, windows, burst)
  */
 void RateLimiter::configure(const Config& config) {
@@ -166,10 +164,10 @@ void RateLimiter::configure(const Config& config) {
 
 /**
  * @brief Remove rate limiting configuration for a rule
- * 
+ *
  * Removes the rule from the states map. Subsequent isAllowed() calls
  * will return true (no limit) until reconfigured.
- * 
+ *
  * @param ruleName Name of the rule to unconfigure
  */
 void RateLimiter::remove(const std::string& ruleName) {
@@ -179,7 +177,7 @@ void RateLimiter::remove(const std::string& ruleName) {
 
 /**
  * @brief Reset all rate limiting state
- * 
+ *
  * Clears all configured rules and their execution history.
  * Useful for testing or when reinitializing the application.
  */
@@ -194,20 +192,21 @@ void RateLimiter::reset() {
 
 /**
  * @brief Get current executions per second for a rule
- * 
+ *
  * Returns the count of executions in the last second window.
  * This is useful for monitoring and observability.
- * 
+ *
  * Note: This method cleans up expired entries before counting, so
  * the result reflects the actual current rate.
- * 
+ *
  * @param ruleName Name of the rule to query
  * @return Number of executions in the last second
  */
 int RateLimiter::getCurrentExecutionsPerSecond(const std::string& ruleName) const {
     std::lock_guard<std::mutex> lock(statesMutex_);
     auto it = states_.find(ruleName);
-    if (it == states_.end()) return 0;
+    if (it == states_.end())
+        return 0;
 
     // Need to cleanup to get accurate count
     RuleState& state = const_cast<RuleState&>(it->second);
@@ -218,17 +217,18 @@ int RateLimiter::getCurrentExecutionsPerSecond(const std::string& ruleName) cons
 
 /**
  * @brief Get current executions per minute for a rule
- * 
+ *
  * Returns the count of executions in the last minute window.
  * Useful for monitoring sustained rate vs burst rate.
- * 
+ *
  * @param ruleName Name of the rule to query
  * @return Number of executions in the last minute
  */
 int RateLimiter::getCurrentExecutionsPerMinute(const std::string& ruleName) const {
     std::lock_guard<std::mutex> lock(statesMutex_);
     auto it = states_.find(ruleName);
-    if (it == states_.end()) return 0;
+    if (it == states_.end())
+        return 0;
 
     RuleState& state = const_cast<RuleState&>(it->second);
     std::lock_guard<std::mutex> stateLock(state.mutex);
@@ -242,15 +242,15 @@ int RateLimiter::getCurrentExecutionsPerMinute(const std::string& ruleName) cons
 
 /**
  * @brief Clean up expired entries from rate limit windows
- * 
+ *
  * Removes timestamps older than:
  * - 1 second from the secondWindow
  * - 1 minute from the minuteWindow
- * 
+ *
  * This is called lazily during isAllowed() checks rather than on a
  * timer, which avoids background thread complexity and ensures
  * cleanup happens when needed.
- * 
+ *
  * @param state The RuleState to clean up
  */
 void RateLimiter::cleanupOldEntries(RuleState& state) const {

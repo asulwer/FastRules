@@ -1,24 +1,24 @@
 #pragma once
 
-#include <string>
-#include <vector>
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace fastrules {
 
 // A single step in the execution trace
 struct ExecutionTraceStep {
-    std::string ruleName;        // Human-readable rule name (was ruleId)
-    std::string stage;           // "compile", "evaluate", "action", "skip", "dependency_check"
+    std::string ruleName; // Human-readable rule name (was ruleId)
+    std::string stage;    // "compile", "evaluate", "action", "skip", "dependency_check"
     bool success = true;
     std::chrono::steady_clock::time_point startedAt;
     std::chrono::steady_clock::time_point endedAt;
-    std::optional<std::string> message;       // Human-readable detail
-    std::optional<int> dependencyId; // For dependency_check stage
-    std::optional<std::string> expression;    // The expression being evaluated
-    std::optional<std::string> action;      // The action being executed
+    std::optional<std::string> message;    // Human-readable detail
+    std::optional<int> dependencyId;       // For dependency_check stage
+    std::optional<std::string> expression; // The expression being evaluated
+    std::optional<std::string> action;     // The action being executed
 
     [[nodiscard]] std::chrono::nanoseconds duration() const {
         return endedAt - startedAt;
@@ -49,7 +49,7 @@ struct ExecutionTrace {
 
 // Lightweight tracer that collects steps during execution
 class ExecutionTracer {
-public:
+  public:
     ExecutionTracer() = default;
     explicit ExecutionTracer(int workflowId);
 
@@ -60,9 +60,7 @@ public:
     void addStep(ExecutionTraceStep step);
 
     // Convenience: record with auto timestamps
-    void record(const std::string& ruleName,
-                const std::string& stage,
-                bool success = true,
+    void record(const std::string& ruleName, const std::string& stage, bool success = true,
                 const std::optional<std::string>& message = std::nullopt,
                 const std::optional<int>& dependencyId = std::nullopt);
 
@@ -70,13 +68,19 @@ public:
     void finish(bool overallSuccess);
 
     // Access the trace
-    [[nodiscard]] const ExecutionTrace& getTrace() const { return trace_; }
-    [[nodiscard]] ExecutionTrace takeTrace() && { return std::move(trace_); }
+    [[nodiscard]] const ExecutionTrace& getTrace() const {
+        return trace_;
+    }
+    [[nodiscard]] ExecutionTrace takeTrace() && {
+        return std::move(trace_);
+    }
 
     // Check if tracing is active
-    [[nodiscard]] bool isActive() const { return active_; }
+    [[nodiscard]] bool isActive() const {
+        return active_;
+    }
 
-private:
+  private:
     ExecutionTrace trace_;
     bool active_ = false;
 };

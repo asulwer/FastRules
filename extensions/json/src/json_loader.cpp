@@ -2,29 +2,29 @@
 #include <fastrules/rule.hpp>
 #include <fastrules/workflow.hpp>
 
-#include <nlohmann/json.hpp>
-#include <fstream>
-#include <sstream>
-#include <optional>
-#include <chrono>
 #include <atomic>
+#include <chrono>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <sstream>
 
 namespace fastrules {
 
 namespace {
-    // Thread-safe ID generation
-    std::atomic<int> ruleIdCounter{0};
+// Thread-safe ID generation
+std::atomic<int> ruleIdCounter{0};
 
-    // Shared by every workflow-id fallback. Previously two separate
-    // `static int counter` locals (one per branch) each started at 0, so the
-    // two fallback paths handed out colliding workflow ids - and neither was
-    // thread-safe.
-    std::atomic<int> workflowIdCounter{0};
+// Shared by every workflow-id fallback. Previously two separate
+// `static int counter` locals (one per branch) each started at 0, so the
+// two fallback paths handed out colliding workflow ids - and neither was
+// thread-safe.
+std::atomic<int> workflowIdCounter{0};
 
-    // Bound on childRules nesting. Untrusted JSON could otherwise drive
-    // parseRule()/serializeRule() into unbounded recursion and blow the stack.
-    constexpr int kMaxRuleNestingDepth = 64;
-}
+// Bound on childRules nesting. Untrusted JSON could otherwise drive
+// parseRule()/serializeRule() into unbounded recursion and blow the stack.
+constexpr int kMaxRuleNestingDepth = 64;
+} // namespace
 
 std::shared_ptr<Rule> JsonLoader::parseRule(const nlohmann::json& j) {
     return parseRuleAtDepth(j, 0);
@@ -32,8 +32,8 @@ std::shared_ptr<Rule> JsonLoader::parseRule(const nlohmann::json& j) {
 
 std::shared_ptr<Rule> JsonLoader::parseRuleAtDepth(const nlohmann::json& j, int depth) {
     if (depth > kMaxRuleNestingDepth) {
-        throw RuleException("Rule nesting exceeds the maximum supported depth of " +
-                            std::to_string(kMaxRuleNestingDepth));
+        throw RuleException("Rule nesting exceeds the maximum supported depth of "
+                            + std::to_string(kMaxRuleNestingDepth));
     }
     auto rule = std::make_shared<Rule>();
 
@@ -44,8 +44,7 @@ std::shared_ptr<Rule> JsonLoader::parseRuleAtDepth(const nlohmann::json& j, int 
             try {
                 rule->id = std::stoi(j["id"].get<std::string>());
             } catch (const std::exception&) {
-                throw RuleException("Rule 'id' is a string but not a valid integer: " +
-                                    j["id"].get<std::string>());
+                throw RuleException("Rule 'id' is a string but not a valid integer: " + j["id"].get<std::string>());
             }
         } else {
             rule->id = ++ruleIdCounter;
@@ -132,8 +131,8 @@ nlohmann::json JsonLoader::serializeRule(const Rule& rule) {
 
 nlohmann::json JsonLoader::serializeRuleAtDepth(const Rule& rule, int depth) {
     if (depth > kMaxRuleNestingDepth) {
-        throw RuleException("Rule nesting exceeds the maximum supported depth of " +
-                            std::to_string(kMaxRuleNestingDepth));
+        throw RuleException("Rule nesting exceeds the maximum supported depth of "
+                            + std::to_string(kMaxRuleNestingDepth));
     }
     nlohmann::json j;
     j["id"] = rule.id;
@@ -183,8 +182,7 @@ Workflow JsonLoader::loadWorkflow(const std::string& jsonString) {
             try {
                 workflow.id = std::stoi(j["id"].get<std::string>());
             } catch (const std::exception&) {
-                throw RuleException("Workflow 'id' is a string but not a valid integer: " +
-                                    j["id"].get<std::string>());
+                throw RuleException("Workflow 'id' is a string but not a valid integer: " + j["id"].get<std::string>());
             }
         } else {
             workflow.id = ++workflowIdCounter;

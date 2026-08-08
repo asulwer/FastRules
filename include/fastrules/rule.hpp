@@ -74,24 +74,24 @@
 // the vtable. See Rule::~Rule() in rule.cpp.
 
 #include "fastrules/fastrules_export.hpp"
-#include "fastrules/rule_result.hpp"
 #include "fastrules/rate_limiter.hpp"
+#include "fastrules/rule_result.hpp"
 #include "fastrules/streaming_result.hpp"
 
-#include <string>
-#include <vector>
-#include <memory>
-#include <optional>
-#include <chrono>
 #include <any>
+#include <chrono>
 #include <cstdint>
-#include <unordered_map>
-#include <unordered_set>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <stdexcept>
-#include <typeindex>
+#include <string>
 #include <type_traits>
+#include <typeindex>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 #include "fastrules/rule_timeout_exception.hpp"
 
@@ -114,7 +114,7 @@ class RuleContext;
  * - The expression/action that failed
  */
 class RuleCompilationException : public std::runtime_error {
-public:
+  public:
     explicit RuleCompilationException(const std::string& msg) : std::runtime_error(msg) {}
 };
 
@@ -127,7 +127,7 @@ public:
  * - Missing dependencies
  */
 class RuleValidationException : public std::runtime_error {
-public:
+  public:
     explicit RuleValidationException(const std::string& msg) : std::runtime_error(msg) {}
 };
 
@@ -138,7 +138,7 @@ public:
  * memory exhaustion, or other runtime issues.
  */
 class RuleExecutionException : public std::runtime_error {
-public:
+  public:
     explicit RuleExecutionException(const std::string& msg) : std::runtime_error(msg) {}
 };
 
@@ -160,13 +160,12 @@ public:
  */
 struct RuleParameter {
     std::string name;                    ///< Lua variable name
-    std::any value;                    ///< C++ value (converted to Lua)
+    std::any value;                      ///< C++ value (converted to Lua)
     std::optional<std::type_index> type; ///< Optional type for validation
 
     /// @brief Construct a parameter with name and value
     template<typename T>
-    RuleParameter(std::string n, T v)
-        : name(std::move(n)), value(std::move(v)) {
+    RuleParameter(std::string n, T v) : name(std::move(n)), value(std::move(v)) {
         // For pointer values, register the pointee type so that registered C++
         // types are passed as userdata rather than being converted to nil.
         if constexpr (std::is_pointer_v<T>) {
@@ -178,8 +177,7 @@ struct RuleParameter {
 
     /// @brief Construct with explicit type declaration
     template<typename T>
-    RuleParameter(std::string n, T v, std::type_index t)
-        : name(std::move(n)), value(std::move(v)), type(t) {}
+    RuleParameter(std::string n, T v, std::type_index t) : name(std::move(n)), value(std::move(v)), type(t) {}
 };
 
 /**
@@ -204,16 +202,16 @@ struct RuleParameter {
  */
 
 class Rule {
-public:
-    using Id = int;  ///< Rule identifier type
+  public:
+    using Id = int; ///< Rule identifier type
 
     // ========================================================================
     // Rule Identity
     // ========================================================================
 
-    Id id = 0;                          ///< Unique rule identifier (required)
-    std::string name;                   ///< Human-readable name (optional, used for dependencies)
-    std::string description;            ///< Description for documentation/debugging
+    Id id = 0;               ///< Unique rule identifier (required)
+    std::string name;        ///< Human-readable name (optional, used for dependencies)
+    std::string description; ///< Description for documentation/debugging
 
     // ========================================================================
     // Rule Logic
@@ -412,13 +410,19 @@ public:
     }
 
     /// @brief Get whether the rule has been compiled
-    [[nodiscard]] bool getIsCompiled() const noexcept { return isCompiled; }
+    [[nodiscard]] bool getIsCompiled() const noexcept {
+        return isCompiled;
+    }
 
     /// @brief Set whether the rule has been compiled
-    void setIsCompiled(bool compiled) noexcept { isCompiled = compiled; }
+    void setIsCompiled(bool compiled) noexcept {
+        isCompiled = compiled;
+    }
 
     /// @brief Get execution timeout
-    [[nodiscard]] std::optional<std::chrono::milliseconds> getTimeout() const noexcept { return timeout; }
+    [[nodiscard]] std::optional<std::chrono::milliseconds> getTimeout() const noexcept {
+        return timeout;
+    }
 
     /// @brief Set execution timeout (throws if timeout is zero)
     void setTimeout(std::chrono::milliseconds to);
@@ -473,8 +477,7 @@ public:
      * Thread Safety: Thread-safe if each thread uses its own LuaEngine.
      * The Rule itself is not modified during execution.
      */
-    RuleResult execute(LuaEngine& engine, RuleContext& context,
-                       const std::vector<RuleParameter>& parameters);
+    RuleResult execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters);
 
     // ========================================================================
     // Cache Management
@@ -504,8 +507,7 @@ public:
      * @param allRules All rules in the workflow for name-to-ID lookup
      * @return true if a cycle exists, false otherwise
      */
-    [[nodiscard]] bool hasCircularDependency(
-        const std::vector<std::reference_wrapper<const Rule>>& allRules) const;
+    [[nodiscard]] bool hasCircularDependency(const std::vector<std::reference_wrapper<const Rule>>& allRules) const;
 
     /**
      * @brief Get the chain of dependencies for this rule
@@ -516,8 +518,8 @@ public:
      * @param allRules All rules in the workflow
      * @return Vector of rule IDs in dependency order
      */
-    [[nodiscard]] std::vector<Id> getDependencyChain(
-        const std::vector<std::reference_wrapper<const Rule>>& allRules) const;
+    [[nodiscard]] std::vector<Id>
+    getDependencyChain(const std::vector<std::reference_wrapper<const Rule>>& allRules) const;
 
     // ========================================================================
     // Predicate Factories
@@ -529,8 +531,7 @@ public:
      * @param description Optional description (auto-generated if empty)
      * @return A Rule checking isNotNull(parameterName)
      */
-    [[nodiscard]] static Rule isNotNull(const std::string& parameterName,
-                                         const std::string& description = "");
+    [[nodiscard]] static Rule isNotNull(const std::string& parameterName, const std::string& description = "");
 
     /**
      * @brief Create a rule that checks if parameter > value
@@ -540,7 +541,7 @@ public:
      * @return A Rule checking parameterName > value
      */
     [[nodiscard]] static Rule greaterThan(const std::string& parameterName, double value,
-                                           const std::string& description = "");
+                                          const std::string& description = "");
 
     /**
      * @brief Create a rule that checks if parameter < value
@@ -550,7 +551,7 @@ public:
      * @return A Rule checking parameterName < value
      */
     [[nodiscard]] static Rule lessThan(const std::string& parameterName, double value,
-                                        const std::string& description = "");
+                                       const std::string& description = "");
 
     /**
      * @brief Create a rule that checks string equality
@@ -559,9 +560,8 @@ public:
      * @param description Optional description
      * @return A Rule checking parameterName == "value"
      */
-    [[nodiscard]] static Rule equals(const std::string& parameterName,
-                                      const std::string& value,
-                                      const std::string& description = "");
+    [[nodiscard]] static Rule equals(const std::string& parameterName, const std::string& value,
+                                     const std::string& description = "");
 
     /**
      * @brief Create a rule that checks regex match
@@ -570,9 +570,8 @@ public:
      * @param description Optional description
      * @return A Rule using matchesRegex()
      */
-    [[nodiscard]] static Rule matchesRegex(const std::string& parameterName,
-                                            const std::string& pattern,
-                                            const std::string& description = "");
+    [[nodiscard]] static Rule matchesRegex(const std::string& parameterName, const std::string& pattern,
+                                           const std::string& description = "");
 
     /**
      * @brief Create a rule that checks substring containment
@@ -581,9 +580,8 @@ public:
      * @param description Optional description
      * @return A Rule using string.find()
      */
-    [[nodiscard]] static Rule contains(const std::string& parameterName,
-                                        const std::string& substring,
-                                        const std::string& description = "");
+    [[nodiscard]] static Rule contains(const std::string& parameterName, const std::string& substring,
+                                       const std::string& description = "");
 
     // ========================================================================
     // Builder Pattern
@@ -606,7 +604,7 @@ public:
      * @endcode
      */
     class Builder {
-    public:
+      public:
         /**
          * @brief Construct a builder starting with the rule ID
          * @param id The unique rule identifier
@@ -652,8 +650,8 @@ public:
         /// @brief Build and return the Rule
         [[nodiscard]] std::shared_ptr<Rule> build();
 
-    private:
-        std::shared_ptr<Rule> rule_;  ///< The rule being constructed
+      private:
+        std::shared_ptr<Rule> rule_; ///< The rule being constructed
     };
 
     /**
@@ -669,7 +667,7 @@ public:
      */
     [[nodiscard]] static Builder create(Id id, const std::string& expression, bool active = true);
 
-private:
+  private:
     // ========================================================================
     // Internal Cache Implementation
     // ========================================================================
@@ -678,9 +676,9 @@ private:
      * @brief Cache entry containing result and metadata
      */
     struct CacheEntry {
-        std::shared_ptr<RuleResult> result;     ///< The cached result
-        std::chrono::steady_clock::time_point expiresAt;  ///< Expiration time
-        int generation;                          ///< Cache generation when stored
+        std::shared_ptr<RuleResult> result;              ///< The cached result
+        std::chrono::steady_clock::time_point expiresAt; ///< Expiration time
+        int generation;                                  ///< Cache generation when stored
     };
 
     /// Upper bound on cached entries per rule; prevents unbounded growth when
@@ -688,9 +686,9 @@ private:
     /// the entry closest to expiry.
     static constexpr size_t kMaxCacheEntries = 1024;
 
-    mutable std::unordered_map<std::string, CacheEntry> cache_;  ///< Cache storage
+    mutable std::unordered_map<std::string, CacheEntry> cache_; ///< Cache storage
     mutable std::mutex cacheMutex_;
-    mutable int cacheGeneration_ = 0;                             ///< Current cache generation
+    mutable int cacheGeneration_ = 0; ///< Current cache generation
 
     /**
      * @brief Build a cache key from parameters
@@ -709,8 +707,7 @@ private:
      * @param parameters The parameters used (for cache key)
      * @param result The result to cache
      */
-    void storeInCache(const std::vector<RuleParameter>& parameters,
-                      const RuleResult& result) const;
+    void storeInCache(const std::vector<RuleParameter>& parameters, const RuleResult& result) const;
 
     // ========================================================================
     // Compiled References (Per-Engine)
@@ -728,10 +725,10 @@ private:
      * invalidates the record and forces a recompile.
      */
     struct EngineCompilation {
-        std::optional<int> expressionRef;  ///< Ref for `expression`, if any
-        std::optional<int> actionRef;      ///< Ref for `action`, if any
-        int generation = 0;                ///< Engine state generation when compiled
-        std::size_t sourceHash = 0;        ///< Fingerprint of expression + action
+        std::optional<int> expressionRef; ///< Ref for `expression`, if any
+        std::optional<int> actionRef;     ///< Ref for `action`, if any
+        int generation = 0;               ///< Engine state generation when compiled
+        std::size_t sourceHash = 0;       ///< Fingerprint of expression + action
     };
 
     /**
@@ -797,7 +794,7 @@ private:
      * @return Vector of child rule results
      */
     std::vector<RuleResult> executeChildRules(LuaEngine& engine, RuleContext& context,
-                                               const std::vector<RuleParameter>& parameters);
+                                              const std::vector<RuleParameter>& parameters);
 
     /**
      * @brief Evaluate the compiled expression
@@ -806,8 +803,7 @@ private:
      * @param parameters The parameters
      * @return true if expression evaluates to truthy, false otherwise
      */
-    bool evaluateExpression(LuaEngine& engine, RuleContext& context,
-                            const std::vector<RuleParameter>& parameters);
+    bool evaluateExpression(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters);
 
     /**
      * @brief Execute the compiled action
@@ -815,8 +811,7 @@ private:
      * @param context The execution context
      * @param parameters The parameters
      */
-    void executeAction(LuaEngine& engine, RuleContext& context,
-                       const std::vector<RuleParameter>& parameters);
+    void executeAction(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters);
 
     /**
      * @brief Set failure status on a RuleResult
@@ -824,8 +819,7 @@ private:
      * @param message The error message
      * @param wasCached Whether this was a cached result
      */
-    static void setFailure(RuleResult& result, const std::string& message,
-                           bool wasCached = false) noexcept;
+    static void setFailure(RuleResult& result, const std::string& message, bool wasCached = false) noexcept;
 };
 
 // Inline implementations for Rule::Builder
@@ -878,9 +872,10 @@ inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName) {
     return *this;
 }
 
-inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName, std::vector<std::reference_wrapper<const Rule>> dependentRules) {
+inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName,
+                                               std::vector<std::reference_wrapper<const Rule>> dependentRules) {
     rule_->dependsOnRuleName = std::move(ruleName);
-    
+
     // Validate for circular dependency
     if (rule_->dependsOnRuleName.has_value()) {
         // Build lookup maps from dependentRules
@@ -892,13 +887,14 @@ inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName, std::vector
                 nameToId[ref.get().name] = ref.get().id;
             }
         }
-        
+
         // Check for self-dependency first
         auto selfIt = nameToId.find(rule_->dependsOnRuleName.value());
         if (selfIt != nameToId.end() && selfIt->second == rule_->id) {
-            throw RuleValidationException("Circular dependency detected: rule " + std::to_string(rule_->id) + " depends on itself");
+            throw RuleValidationException("Circular dependency detected: rule " + std::to_string(rule_->id)
+                                          + " depends on itself");
         }
-        
+
         // Follow the dependency chain to check for cycles
         std::unordered_set<int> visited;
         auto depIt = nameToId.find(rule_->dependsOnRuleName.value());
@@ -928,7 +924,7 @@ inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName, std::vector
             }
         }
     }
-    
+
     return *this;
 }
 

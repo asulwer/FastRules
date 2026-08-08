@@ -21,9 +21,9 @@
 extern "C" {
 #endif
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdbool.h>
 
 // Opaque handle types
 typedef struct FastRulesEngine* fastrules_engine_t;
@@ -74,11 +74,8 @@ FASTRULES_C_API const char* fastrules_engine_get_last_error(fastrules_engine_t e
  * @param description Workflow description (can be NULL)
  * @return Workflow handle or NULL on error
  */
-FASTRULES_C_API fastrules_workflow_t fastrules_workflow_create(
-    fastrules_engine_t engine,
-    int id,
-    const char* description
-);
+FASTRULES_C_API fastrules_workflow_t fastrules_workflow_create(fastrules_engine_t engine, int id,
+                                                               const char* description);
 
 /**
  * Add a rule to a workflow.
@@ -92,16 +89,10 @@ FASTRULES_C_API fastrules_workflow_t fastrules_workflow_create(
  * @param isActive Whether rule is active
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_workflow_add_rule(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    int id,
-    const char* name,
-    const char* expression,
-    const char* action,
-    const char* description,
-    bool isActive
-);
+FASTRULES_C_API fastrules_error_t fastrules_workflow_add_rule(fastrules_engine_t engine, fastrules_workflow_t workflow,
+                                                              int id, const char* name, const char* expression,
+                                                              const char* action, const char* description,
+                                                              bool isActive);
 
 /**
  * Set rule priority.
@@ -111,12 +102,9 @@ FASTRULES_C_API fastrules_error_t fastrules_workflow_add_rule(
  * @param priority Priority value
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_workflow_set_rule_priority(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    int rule_id,
-    int priority
-);
+FASTRULES_C_API fastrules_error_t fastrules_workflow_set_rule_priority(fastrules_engine_t engine,
+                                                                       fastrules_workflow_t workflow, int rule_id,
+                                                                       int priority);
 
 /**
  * Register a custom type with the engine.
@@ -132,11 +120,8 @@ FASTRULES_C_API fastrules_error_t fastrules_workflow_set_rule_priority(
  * @param fields Field definitions (e.g., "age:int;name:string")
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_engine_register_type(
-    fastrules_engine_t engine,
-    const char* type_name,
-    const char* fields
-);
+FASTRULES_C_API fastrules_error_t fastrules_engine_register_type(fastrules_engine_t engine, const char* type_name,
+                                                                 const char* fields);
 
 /**
  * Add a typed parameter to a parameter set (for complex objects).
@@ -149,14 +134,9 @@ FASTRULES_C_API fastrules_error_t fastrules_engine_register_type(
  * @param out_params Output: new parameter string with object reference (caller must free)
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_add_typed_param(
-    fastrules_engine_t engine,
-    const char* params,
-    const char* name,
-    const char* type_name,
-    const char* fields_values,
-    char** out_params
-);
+FASTRULES_C_API fastrules_error_t fastrules_add_typed_param(fastrules_engine_t engine, const char* params,
+                                                            const char* name, const char* type_name,
+                                                            const char* fields_values, char** out_params);
 
 // ============================================================================
 // Complex Object Support
@@ -186,11 +166,8 @@ typedef struct FastRulesObject* fastrules_object_t;
  * @param fields Field definitions (e.g., "age:int;name:string")
  * @return Type handle or NULL on error
  */
-FASTRULES_C_API fastrules_type_t fastrules_register_type(
-    fastrules_engine_t engine,
-    const char* type_name,
-    const char* fields
-);
+FASTRULES_C_API fastrules_type_t fastrules_register_type(fastrules_engine_t engine, const char* type_name,
+                                                         const char* fields);
 
 /**
  * Create an object instance of a registered type.
@@ -199,10 +176,7 @@ FASTRULES_C_API fastrules_type_t fastrules_register_type(
  * @param type Type handle (from fastrules_register_type)
  * @return Object handle or NULL on error
  */
-FASTRULES_C_API fastrules_object_t fastrules_object_create(
-    fastrules_engine_t engine,
-    fastrules_type_t type
-);
+FASTRULES_C_API fastrules_object_t fastrules_object_create(fastrules_engine_t engine, fastrules_type_t type);
 
 /**
  * Set a field value on an object.
@@ -213,12 +187,8 @@ FASTRULES_C_API fastrules_object_t fastrules_object_create(
  * @param value Field value as string (will be converted to appropriate type)
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_object_set_field(
-    fastrules_engine_t engine,
-    fastrules_object_t obj,
-    const char* field_name,
-    const char* value
-);
+FASTRULES_C_API fastrules_error_t fastrules_object_set_field(fastrules_engine_t engine, fastrules_object_t obj,
+                                                             const char* field_name, const char* value);
 
 /**
  * Destroy an object instance.
@@ -226,10 +196,7 @@ FASTRULES_C_API fastrules_error_t fastrules_object_set_field(
  * @param engine Engine handle
  * @param obj Object handle
  */
-FASTRULES_C_API void fastrules_object_destroy(
-    fastrules_engine_t engine,
-    fastrules_object_t obj
-);
+FASTRULES_C_API void fastrules_object_destroy(fastrules_engine_t engine, fastrules_object_t obj);
 
 /**
  * Add an object as a parameter for workflow execution.
@@ -244,13 +211,9 @@ FASTRULES_C_API void fastrules_object_destroy(
  * @param out_params Output: new parameter string with object reference (caller must free)
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_add_object_param(
-    fastrules_engine_t engine,
-    const char* existing_params,
-    const char* param_name,
-    fastrules_object_t obj,
-    char** out_params
-);
+FASTRULES_C_API fastrules_error_t fastrules_add_object_param(fastrules_engine_t engine, const char* existing_params,
+                                                             const char* param_name, fastrules_object_t obj,
+                                                             char** out_params);
 
 // ============================================================================
 // Workflow Management
@@ -268,10 +231,7 @@ FASTRULES_C_API void fastrules_workflow_destroy(fastrules_workflow_t workflow);
  * @param workflow Workflow handle
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_workflow_compile(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow
-);
+FASTRULES_C_API fastrules_error_t fastrules_workflow_compile(fastrules_engine_t engine, fastrules_workflow_t workflow);
 
 // ============================================================================
 // Execution
@@ -295,12 +255,8 @@ FASTRULES_C_API fastrules_error_t fastrules_workflow_compile(
  *                  Caller must free with fastrules_free()
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_workflow_execute(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    const char* params_str,
-    char** results
-);
+FASTRULES_C_API fastrules_error_t fastrules_workflow_execute(fastrules_engine_t engine, fastrules_workflow_t workflow,
+                                                             const char* params_str, char** results);
 
 /**
  * Execute a workflow in parallel.
@@ -320,12 +276,9 @@ FASTRULES_C_API fastrules_error_t fastrules_workflow_execute(
  *                  Caller must free with fastrules_free()
  * @return Error code
  */
-FASTRULES_C_API fastrules_error_t fastrules_workflow_execute_parallel(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    const char* params_str,
-    char** results
-);
+FASTRULES_C_API fastrules_error_t fastrules_workflow_execute_parallel(fastrules_engine_t engine,
+                                                                      fastrules_workflow_t workflow,
+                                                                      const char* params_str, char** results);
 
 /**
  * Free memory allocated by FastRules (for result strings).

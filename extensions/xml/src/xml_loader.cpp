@@ -1,11 +1,11 @@
 #include <fastrules/xml_loader.hpp>
 #include <pugixml.hpp>
 
-#include <stdexcept>
-#include <fstream>
-#include <sstream>
-#include <optional>
 #include <chrono>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
 
 namespace fastrules {
 

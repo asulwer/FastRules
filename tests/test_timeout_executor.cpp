@@ -1,6 +1,6 @@
 #include "fastrules/timeout_executor.hpp"
-#include <doctest/doctest.h>
 #include <chrono>
+#include <doctest/doctest.h>
 #include <thread>
 
 TEST_CASE("TimeoutExecutor basic functionality") {
@@ -10,9 +10,7 @@ TEST_CASE("TimeoutExecutor basic functionality") {
         fastrules::TimeoutExecutor executor(100ms);
 
         // Test successful execution within timeout
-        auto result = executor.executeWithTimeout([]() {
-            return 42;
-        });
+        auto result = executor.executeWithTimeout([]() { return 42; });
 
         CHECK(result == 42);
     }
@@ -24,27 +22,27 @@ TEST_CASE("TimeoutExecutor basic functionality") {
         CHECK_THROWS_AS(executor.executeWithTimeout([]() {
             std::this_thread::sleep_for(200ms);
             return 42;
-        }), fastrules::RuleTimeoutException);
+        }),
+                        fastrules::RuleTimeoutException);
     }
 }
 
 TEST_CASE("RuleExecutor basic functionality") {
     using namespace std::chrono_literals;
 
-    fastrules::RuleExecutor executor(100ms);  // Use 100ms timeout
+    fastrules::RuleExecutor executor(100ms); // Use 100ms timeout
 
     // Test successful execution within timeout
-    auto result = executor.execute([]() {
-        return 42;
-    });
+    auto result = executor.execute([]() { return 42; });
 
     CHECK(result == 42);
 
     // Test timeout exception
     CHECK_THROWS_AS(executor.execute([]() {
-        std::this_thread::sleep_for(300ms);  // Sleep much longer than timeout
+        std::this_thread::sleep_for(300ms); // Sleep much longer than timeout
         return 42;
-    }), fastrules::RuleTimeoutException);
+    }),
+                    fastrules::RuleTimeoutException);
 }
 
 TEST_CASE("TimeoutGuard basic functionality") {
@@ -75,9 +73,10 @@ TEST_CASE("TimeoutExecutor with different timeouts") {
     // Test with very short timeout
     fastrules::TimeoutExecutor shortExecutor(1ms);
     CHECK_THROWS_AS(shortExecutor.executeWithTimeout([]() {
-        std::this_thread::sleep_for(100ms);  // Use longer sleep to ensure timeout
+        std::this_thread::sleep_for(100ms); // Use longer sleep to ensure timeout
         return 42;
-    }), fastrules::RuleTimeoutException);
+    }),
+                    fastrules::RuleTimeoutException);
 
     // Test with longer timeout
     fastrules::TimeoutExecutor longExecutor(1000ms);
@@ -94,15 +93,15 @@ TEST_CASE("TimeoutExecutor exception handling") {
     fastrules::TimeoutExecutor executor(100ms);
 
     // Test that other exceptions are properly propagated
-    CHECK_THROWS_AS(executor.executeWithTimeout([]() -> int {
-        throw std::runtime_error("Test exception");
-    }), std::runtime_error);
+    CHECK_THROWS_AS(executor.executeWithTimeout([]() -> int { throw std::runtime_error("Test exception"); }),
+                    std::runtime_error);
 
     // Test timeout after exception
     CHECK_THROWS_AS(executor.executeWithTimeout([]() -> int {
         std::this_thread::sleep_for(200ms);
         throw std::runtime_error("Should not reach here");
-    }), fastrules::RuleTimeoutException);
+    }),
+                    fastrules::RuleTimeoutException);
 }
 
 TEST_CASE("RuleExecutor configuration") {

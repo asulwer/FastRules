@@ -1,7 +1,7 @@
 /**
  * @file test_execution_tracing.cpp
  * @brief Execution tracing tests
- * 
+ *
  * Tests cover:
  * - ExecutionTracer basic usage
  * - Step recording
@@ -9,10 +9,10 @@
  * - Slowest step identification
  * - Total time calculation
  * - Tracer lifecycle (start/finish)
- * 
+ *
  * These tests verify the ExecutionTracer correctly
  * captures and reports execution timing data.
- * 
+ *
  * Test Framework: doctest
  */
 
@@ -77,7 +77,7 @@ TEST_CASE("ExecutionTrace query methods") {
 
     // getTotalTimeInStage
     auto compileTime = trace.getTotalTimeInStage("compile");
-    REQUIRE(compileTime.count() >= 10000000);  // ~10ms in nanoseconds
+    REQUIRE(compileTime.count() >= 10000000); // ~10ms in nanoseconds
 
     // getSlowestStep
     auto slowest = trace.getSlowestStep();
@@ -124,7 +124,7 @@ TEST_CASE("Workflow executeWithTrace") {
     REQUIRE(!tracer.isActive());
 
     const auto& trace = tracer.getTrace();
-    REQUIRE(trace.steps.size() >= 2);  // At least execute steps for both rules
+    REQUIRE(trace.steps.size() >= 2); // At least execute steps for both rules
 
     auto rule1Steps = trace.getStepsForRule("rule1");
     REQUIRE(!rule1Steps.empty());

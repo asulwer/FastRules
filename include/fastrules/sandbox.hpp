@@ -1,19 +1,19 @@
 /**
  * @file sandbox.hpp
  * @brief Lua sandboxing for FastRules
- * 
+ *
  * Provides sandboxing mechanisms to restrict Lua execution
  * and prevent malicious code execution.
  */
 
 #pragma once
 
-#include <string>
-#include <unordered_set>
-#include <unordered_map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
 
 // Forward declarations
 struct lua_State;
@@ -28,40 +28,40 @@ struct SandboxStateData;
  * @brief Exception thrown when sandbox restrictions are violated
  */
 class SandboxViolationException : public std::runtime_error {
-public:
-    explicit SandboxViolationException(const std::string& message) 
+  public:
+    explicit SandboxViolationException(const std::string& message)
         : std::runtime_error("Sandbox violation: " + message) {}
 };
 
 /**
  * @brief Lua sandbox configuration
- * 
+ *
  * Defines what is allowed and restricted in the Lua environment.
  */
 class SandboxConfig {
-private:
+  private:
     // Restricted modules
     std::unordered_set<std::string> restrictedModules_;
-    
+
     // Restricted functions
     std::unordered_set<std::string> restrictedFunctions_;
-    
+
     // Allowed modules
     std::unordered_set<std::string> allowedModules_;
-    
+
     // Allowed functions
     std::unordered_set<std::string> allowedFunctions_;
-    
+
     // Memory limits
     size_t maxMemoryBytes_;
-    
+
     // Maximum number of instructions
     size_t maxInstructions_;
-    
+
     // Enable/disable sandboxing
     bool enabled_;
 
-public:
+  public:
     /**
      * @brief Construct sandbox configuration
      */
@@ -69,35 +69,35 @@ public:
 
     /**
      * @brief Enable/disable sandboxing
-     * 
+     *
      * @param enabled true to enable sandboxing
      */
     void setEnabled(bool enabled);
 
     /**
      * @brief Check if sandboxing is enabled
-     * 
+     *
      * @return true if sandboxing is enabled
      */
     bool isEnabled() const;
 
     /**
      * @brief Add restricted module
-     * 
+     *
      * @param module Module name to restrict
      */
     void addRestrictedModule(const std::string& module);
 
     /**
      * @brief Remove restricted module
-     * 
+     *
      * @param module Module name to allow
      */
     void removeRestrictedModule(const std::string& module);
 
     /**
      * @brief Check if module is restricted
-     * 
+     *
      * @param module Module name to check
      * @return true if module is restricted
      */
@@ -105,21 +105,21 @@ public:
 
     /**
      * @brief Add restricted function
-     * 
+     *
      * @param function Function name to restrict
      */
     void addRestrictedFunction(const std::string& function);
 
     /**
      * @brief Remove restricted function
-     * 
+     *
      * @param function Function name to allow
      */
     void removeRestrictedFunction(const std::string& function);
 
     /**
      * @brief Check if function is restricted
-     * 
+     *
      * @param function Function name to check
      * @return true if function is restricted
      */
@@ -127,21 +127,21 @@ public:
 
     /**
      * @brief Add allowed module
-     * 
+     *
      * @param module Module name to allow
      */
     void addAllowedModule(const std::string& module);
 
     /**
      * @brief Remove allowed module
-     * 
+     *
      * @param module Module name to restrict
      */
     void removeAllowedModule(const std::string& module);
 
     /**
      * @brief Check if module is allowed
-     * 
+     *
      * @param module Module name to check
      * @return true if module is allowed
      */
@@ -149,21 +149,21 @@ public:
 
     /**
      * @brief Add allowed function
-     * 
+     *
      * @param function Function name to allow
      */
     void addAllowedFunction(const std::string& function);
 
     /**
      * @brief Remove allowed function
-     * 
+     *
      * @param function Function name to restrict
      */
     void removeAllowedFunction(const std::string& function);
 
     /**
      * @brief Check if function is allowed
-     * 
+     *
      * @param function Function name to check
      * @return true if function is allowed
      */
@@ -171,49 +171,49 @@ public:
 
     /**
      * @brief Set maximum memory usage
-     * 
+     *
      * @param bytes Maximum memory in bytes
      */
     void setMaxMemory(size_t bytes);
 
     /**
      * @brief Get maximum memory usage
-     * 
+     *
      * @return Maximum memory in bytes
      */
     size_t getMaxMemory() const;
 
     /**
      * @brief Set maximum instruction count
-     * 
+     *
      * @param instructions Maximum instructions
      */
     void setMaxInstructions(size_t instructions);
 
     /**
      * @brief Get maximum instruction count
-     * 
+     *
      * @return Maximum instructions
      */
     size_t getMaxInstructions() const;
 
     /**
      * @brief Get restricted functions
-     * 
+     *
      * @return Set of restricted function names
      */
     const std::unordered_set<std::string>& getRestrictedFunctions() const;
 
     /**
      * @brief Get allowed modules
-     * 
+     *
      * @return Set of allowed module names
      */
     const std::unordered_set<std::string>& getAllowedModules() const;
 
     /**
      * @brief Get restricted modules
-     * 
+     *
      * @return Set of restricted module names
      */
     const std::unordered_set<std::string>& getRestrictedModules() const;
@@ -221,16 +221,16 @@ public:
 
 /**
  * @brief Lua sandbox manager
- * 
+ *
  * Manages the Lua sandbox environment and enforces restrictions.
  */
 class SandboxManager {
-private:
+  private:
     std::unique_ptr<SandboxConfig> config_;
     std::unordered_map<lua_State*, std::unique_ptr<SandboxStateData>> sandboxedStates_;
     mutable std::mutex statesMutex_;
 
-public:
+  public:
     /**
      * @brief Construct sandbox manager
      */
@@ -243,14 +243,14 @@ public:
 
     /**
      * @brief Get sandbox configuration
-     * 
+     *
      * @return Sandbox configuration
      */
     SandboxConfig& getConfig();
 
     /**
      * @brief Apply sandbox restrictions to Lua state
-     * 
+     *
      * @param lua Lua state to sandbox
      * @throws SandboxViolationException if restrictions cannot be applied
      */
@@ -258,14 +258,14 @@ public:
 
     /**
      * @brief Remove sandbox restrictions from Lua state
-     * 
+     *
      * @param lua Lua state to unsandbox
      */
     void removeSandbox(lua_State* lua);
 
     /**
      * @brief Check if Lua state is sandboxed
-     * 
+     *
      * @param lua Lua state to check
      * @return true if state is sandboxed
      */
@@ -273,7 +273,7 @@ public:
 
     /**
      * @brief Validate Lua code against sandbox restrictions
-     * 
+     *
      * @param code Lua code to validate
      * @throws SandboxViolationException if code violates restrictions
      */
@@ -281,21 +281,21 @@ public:
 
     /**
      * @brief Restrict dangerous Lua functions
-     * 
+     *
      * @param lua Lua state
      */
     void restrictDangerousFunctions(lua_State* lua);
 
     /**
      * @brief Restrict dangerous Lua modules
-     * 
+     *
      * @param lua Lua state
      */
     void restrictDangerousModules(lua_State* lua);
 
     /**
      * @brief Set memory limit for Lua state
-     * 
+     *
      * @param lua Lua state
      * @param maxBytes Maximum memory in bytes
      */
@@ -303,7 +303,7 @@ public:
 
     /**
      * @brief Set instruction limit for Lua state
-     * 
+     *
      * @param lua Lua state
      * @param maxInstructions Maximum instructions
      */
@@ -312,25 +312,25 @@ public:
 
 /**
  * @brief Get global sandbox manager
- * 
+ *
  * @return Sandbox manager
  */
 SandboxManager& getSandboxManager();
 
 /**
  * @brief RAII-style sandbox guard
- * 
+ *
  * Automatically applies and removes sandbox restrictions.
  */
 class SandboxGuard {
-private:
+  private:
     lua_State* lua_;
     bool wasSandboxed_;
 
-public:
+  public:
     /**
      * @brief Construct sandbox guard
-     * 
+     *
      * @param lua Lua state to sandbox
      */
     explicit SandboxGuard(lua_State* lua);

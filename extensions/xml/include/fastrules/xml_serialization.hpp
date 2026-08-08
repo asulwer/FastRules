@@ -1,10 +1,10 @@
 #pragma once
 
-#include <fastrules/rule_versioning.hpp>
 #include <fastrules/execution_tracer.hpp>
 #include <fastrules/performance_counters.hpp>
-#include <fastrules/workflow.hpp>
 #include <fastrules/rule.hpp>
+#include <fastrules/rule_versioning.hpp>
+#include <fastrules/workflow.hpp>
 #include <string>
 
 namespace fastrules {
@@ -15,7 +15,7 @@ namespace ext {
  * Mirrors JsonSerialization for parity.
  */
 class XmlSerialization {
-public:
+  public:
     // RuleVersionHistory
     [[nodiscard]] static std::string serialize(const RuleVersionHistory& history);
     [[nodiscard]] static std::optional<RuleVersionHistory> deserializeRuleVersionHistory(const std::string& xml);

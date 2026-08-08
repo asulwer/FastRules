@@ -24,8 +24,13 @@ struct DbBool {
     bool value;
     DbBool() : value(false) {}
     DbBool(bool v) : value(v) {}
-    operator bool() const { return value; }
-    DbBool& operator=(bool v) { value = v; return *this; }
+    operator bool() const {
+        return value;
+    }
+    DbBool& operator=(bool v) {
+        value = v;
+        return *this;
+    }
 };
 
 } // namespace ext

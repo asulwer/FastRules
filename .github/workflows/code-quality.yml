@@ -27,10 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Pinned deliberately. `apt install clang-format` installs whatever the
+      # runner image currently ships (18 today, previously 17), and different
+      # clang-format majors format differently - so an unpinned check flips red
+      # whenever GitHub updates the image, through no change of ours. The pip
+      # package ships the upstream binary and is reproducible locally with the
+      # identical command.
       - name: Install clang-format
-        run: |
-          sudo apt update
-          sudo apt install -y clang-format
+        run: pip install --user clang-format==18.1.8
 
       - name: Check formatting
         run: |

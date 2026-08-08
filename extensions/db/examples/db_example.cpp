@@ -4,9 +4,9 @@
 
 #include <fastrules.hpp>
 #include <fastrules/db_repository.hpp>
+#include <filesystem>
 #include <iostream>
 #include <memory>
-#include <filesystem>
 
 using namespace fastrules;
 using namespace fastrules::ext;
@@ -42,7 +42,7 @@ int main() {
             rule1->priority = 100;
             repo.save(*rule1);
         }
-        
+
         {
             auto rule2 = createRule(2, "kyc-check", "verified == true");
             rule2->action = "compliant = true";
@@ -51,7 +51,7 @@ int main() {
             rule2->dependsOnRuleName = "fraud-check";
             repo.save(*rule2);
         }
-        
+
         std::cout << "Saved 2 rules to database\n";
 
         // ================================================================
@@ -80,7 +80,7 @@ int main() {
             updated->priority = 200;
             repo.save(*updated);
         }
-        
+
         std::cout << "\nUpdated fraud-check rule (new priority=200)\n";
 
         auto reloaded = repo.findById(1);

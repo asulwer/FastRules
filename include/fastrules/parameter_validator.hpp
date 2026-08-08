@@ -1,10 +1,10 @@
 #pragma once
 
-#include <string>
-#include <vector>
 #include <any>
 #include <stdexcept>
+#include <string>
 #include <typeindex>
+#include <vector>
 
 namespace fastrules {
 
@@ -12,13 +12,13 @@ struct RuleParameter;
 
 // Thrown when parameter types don't match expected types
 class ParameterTypeException : public std::runtime_error {
-public:
+  public:
     ParameterTypeException(const std::string& msg) : std::runtime_error(msg) {}
 };
 
 // Validates parameters before rule execution
 class ParameterValidator {
-public:
+  public:
     // Validate that all parameters are of supported types
     static void validateTypes(const std::vector<RuleParameter>& parameters);
 
@@ -35,7 +35,7 @@ public:
     // Get supported type names
     static std::vector<std::string> getSupportedTypes();
 
-private:
+  private:
     static bool isNumericTypeIndex(const std::type_index& t);
     static bool isStringTypeIndex(const std::type_index& t);
     static bool isInt(const std::any& value);

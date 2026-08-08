@@ -1,7 +1,7 @@
 /**
  * @file fastrules.hpp
  * @brief Main FastRules header - convenience include for the entire library
- * 
+ *
  * This is the primary entry point for users of the FastRules library.
  * Including this file provides access to all core functionality:
  * - Rule definition and execution
@@ -12,38 +12,38 @@
  * - Async/concurrent execution
  * - Performance monitoring
  * - Security features
- * 
+ *
  * The library is organized into several namespaces and modules:
  * - Core: Rule, Workflow, RuleContext, RuleResult
  * - Engine: LuaEngine, LuaBackend, LuaBridge3Backend
  * - Types: TypeRegistry for binding C++ types to Lua
  * - Actions: ActionCallbacks for registering C++ functions as Lua actions
  * - Extensions (separate): JSON, XML, DB persistence
- * 
+ *
  * Example usage:
  * @code
  * #include <fastrules.hpp>
- * 
+ *
  * fastrules::LuaEngine engine;
- * 
+ *
  * auto rule = fastrules::Rule::Builder(1)
  *     .withExpression("age >= 18")
  *     .withAction("status = 'adult'")
  *     .build();
- * 
+ *
  * rule.compile(engine);
- * 
+ *
  * fastrules::RuleContext context;
- * auto result = rule.execute(engine, context, 
+ * auto result = rule.execute(engine, context,
  *     {{"age", 25}});
  * @endcode
- * 
+ *
  * Thread Safety:
  * - LuaEngine: Thread-safe for concurrent rule execution using clones
  * - Rule: Not thread-safe; compile once, then each thread uses its own engine
  * - Workflow: Thread-safe for execution after compilation
  * - RuleContext: Thread-safe (uses shared_mutex internally)
- * 
+ *
  * Performance Considerations:
  * - Compile rules once, execute many times
  * - Use engine.clone() for parallel execution

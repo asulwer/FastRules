@@ -1,12 +1,12 @@
 #pragma once
 
 #include <fastrules/rule.hpp>
-#include <fastrules/workflow.hpp>
 #include <fastrules/rule_versioning.hpp>
+#include <fastrules/workflow.hpp>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
-#include <optional>
-#include <memory>
 
 namespace fastrules {
 namespace ext {
@@ -16,7 +16,7 @@ namespace ext {
  * Implemented by JSON, XML, and database extensions.
  */
 class IRuleRepository {
-public:
+  public:
     virtual ~IRuleRepository() = default;
     virtual void save(const Rule& rule) = 0;
     virtual std::optional<Rule> findById(int id) = 0;
@@ -30,7 +30,7 @@ public:
  * Abstract repository interface for Workflow persistence.
  */
 class IWorkflowRepository {
-public:
+  public:
     virtual ~IWorkflowRepository() = default;
     virtual void save(const Workflow& workflow) = 0;
     virtual std::optional<Workflow> findById(int id) = 0;
@@ -44,7 +44,7 @@ public:
  * Abstract repository interface for RuleVersion history persistence.
  */
 class IVersionRepository {
-public:
+  public:
     virtual ~IVersionRepository() = default;
     virtual void saveVersion(const RuleVersion& version, int ruleId) = 0;
     virtual std::vector<RuleVersion> findVersionsForRule(int ruleId) = 0;

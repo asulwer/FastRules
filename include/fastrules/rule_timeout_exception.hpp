@@ -16,9 +16,8 @@ namespace fastrules {
  * Used by both the core rule execution path and the standalone TimeoutExecutor.
  */
 class RuleTimeoutException : public std::runtime_error {
-public:
-    explicit RuleTimeoutException(const std::string& message)
-        : std::runtime_error(message) {}
+  public:
+    explicit RuleTimeoutException(const std::string& message) : std::runtime_error(message) {}
 };
 
 } // namespace fastrules

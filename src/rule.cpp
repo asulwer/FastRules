@@ -1,20 +1,20 @@
 #include "fastrules/rule.hpp"
+#include "fastrules/expression_validator.hpp"
+#include "fastrules/logger.hpp"
 #include "fastrules/lua_engine.hpp"
+#include "fastrules/parameter_validator.hpp"
+#include "fastrules/performance_counters.hpp"
+#include "fastrules/rate_limiter.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
-#include "fastrules/parameter_validator.hpp"
-#include "fastrules/expression_validator.hpp"
-#include "fastrules/rate_limiter.hpp"
-#include "fastrules/performance_counters.hpp"
-#include "fastrules/logger.hpp"
 
-#include <chrono>
-#include <stdexcept>
 #include <algorithm>
+#include <chrono>
+#include <functional>
 #include <sstream>
+#include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
-#include <functional>
 
 namespace fastrules {
 
@@ -40,7 +40,7 @@ Rule::Rule(const Rule& other) {
     rateLimiter = other.rateLimiter;
     isCompiled = other.isCompiled;
     isValidated = other.isValidated;
-    
+
     // Initialize cache members (don't copy cache contents)
     cacheGeneration_ = 0;
     // cacheMutex_ is default constructed
@@ -56,7 +56,7 @@ Rule::Rule(const Rule& other) {
             childRules.push_back(std::make_shared<Rule>(*child));
         }
     }
-    
+
     // Deep copy dependent rules
     for (const auto& dep : other.dependentRules) {
         if (dep) {
@@ -82,7 +82,7 @@ Rule& Rule::operator=(const Rule& other) {
         rateLimiter = other.rateLimiter;
         isCompiled = other.isCompiled;
         isValidated = other.isValidated;
-        
+
         // Reset cache (don't copy cache contents)
         cache_.clear();
         cacheGeneration_ = 0;
@@ -99,7 +99,7 @@ Rule& Rule::operator=(const Rule& other) {
                 childRules.push_back(std::make_shared<Rule>(*child));
             }
         }
-        
+
         // Deep copy dependent rules
         dependentRules.clear();
         for (const auto& dep : other.dependentRules) {
@@ -113,9 +113,11 @@ Rule& Rule::operator=(const Rule& other) {
 
 // RuleResult implementation
 bool RuleResult::isFullySuccessful() const noexcept {
-    if (!success || exception.has_value() || skipped) return false;
+    if (!success || exception.has_value() || skipped)
+        return false;
     for (const auto& child : childResults) {
-        if (!child.isFullySuccessful()) return false;
+        if (!child.isFullySuccessful())
+            return false;
     }
     return true;
 }
@@ -226,9 +228,9 @@ void Rule::compile(LuaEngine& engine) {
         try {
             compilation.expressionRef = engine.compileExpression(expression);
         } catch (const std::exception& e) {
-            throw RuleCompilationException(
-                "Rule '" + std::to_string(id) + "': Failed to compile expression\n  Expression: " + expression + "\n  Error: " + e.what()
-            );
+            throw RuleCompilationException("Rule '" + std::to_string(id)
+                                           + "': Failed to compile expression\n  Expression: " + expression
+                                           + "\n  Error: " + e.what());
         }
     }
 
@@ -247,9 +249,8 @@ void Rule::compile(LuaEngine& engine) {
         try {
             compilation.actionRef = engine.compileAction(action);
         } catch (const std::exception& e) {
-            throw RuleCompilationException(
-                "Rule '" + std::to_string(id) + "': Failed to compile action\n  Action: " + action + "\n  Error: " + e.what()
-            );
+            throw RuleCompilationException("Rule '" + std::to_string(id) + "': Failed to compile action\n  Action: "
+                                           + action + "\n  Error: " + e.what());
         }
     }
 
@@ -274,18 +275,18 @@ void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRu
     // === Circular dependency detection ===
     // Build a graph of all rules and detect cycles using DFS.
     // Edges: dependsOnRuleName (horizontal) + parentRule (vertical from childRules)
-    
+
     std::unordered_map<Id, std::vector<Id>> adjacency;
     std::unordered_map<Id, const Rule*> ruleById;
     std::unordered_map<std::string, Id> ruleByName;
-    
+
     for (const auto& r : allRules) {
         const Rule& rule = r.get();
         ruleById[rule.id] = &rule;
         if (!rule.name.empty()) {
             ruleByName[rule.name] = rule.id;
         }
-        
+
         // Add horizontal dependency edge (by name lookup)
         if (rule.dependsOnRuleName.has_value()) {
             auto it = ruleByName.find(rule.dependsOnRuleName.value());
@@ -293,7 +294,7 @@ void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRu
                 adjacency[rule.id].push_back(it->second);
             }
         }
-        
+
         // Add vertical edges: child -> parent (childRules creates parent -> child
         // execution dependency, so add parent depends on child completing first)
         // Actually child rules are executed BEFORE parent, so parent depends on child
@@ -304,49 +305,50 @@ void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRu
             }
         }
     }
-    
+
     // DFS cycle detection
     enum class Color { White, Gray, Black };
     std::unordered_map<Id, Color> color;
     std::vector<Id> path;
-    
+
     for (const auto& [nodeId, _] : ruleById) {
         color[nodeId] = Color::White;
     }
-    
+
     std::function<void(const Id&, std::vector<Id>&)> dfs = [&](const Id& node, std::vector<Id>& stack) {
         color[node] = Color::Gray;
         stack.push_back(node);
-        
+
         for (const Id& neighbor : adjacency[node]) {
             auto it = color.find(neighbor);
             if (it == color.end()) {
                 // Neighbor not in allRules - skip (existence check handles this separately)
                 continue;
             }
-            
+
             if (it->second == Color::Gray) {
                 // Found cycle - build error message
                 auto cycleStart = std::find(stack.begin(), stack.end(), neighbor);
                 std::ostringstream oss;
                 oss << "Circular dependency detected: ";
                 for (auto it2 = cycleStart; it2 != stack.end(); ++it2) {
-                    if (it2 != cycleStart) oss << " -> ";
+                    if (it2 != cycleStart)
+                        oss << " -> ";
                     oss << *it2;
                 }
                 oss << " -> " << neighbor;
                 throw RuleValidationException(oss.str());
             }
-            
+
             if (it->second == Color::White) {
                 dfs(neighbor, stack);
             }
         }
-        
+
         stack.pop_back();
         color[node] = Color::Black;
     };
-    
+
     for (const auto& [nodeId, _] : ruleById) {
         if (color[nodeId] == Color::White) {
             std::vector<Id> stack;
@@ -523,11 +525,7 @@ void Rule::storeInCache(const std::vector<RuleParameter>& parameters, const Rule
             }
         }
 
-        cache_[cacheKey] = {
-            std::make_shared<RuleResult>(result),
-            now + cacheDuration.value(),
-            cacheGeneration_
-        };
+        cache_[cacheKey] = {std::make_shared<RuleResult>(result), now + cacheDuration.value(), cacheGeneration_};
     }
 }
 
@@ -553,11 +551,11 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         auto it = cache_.find(cacheKey);
         if (it != cache_.end()) {
             // Check if cache entry is still valid (not expired and same generation)
-            if (std::chrono::steady_clock::now() < it->second.expiresAt && 
-                it->second.generation == cacheGeneration_) {
+            if (std::chrono::steady_clock::now() < it->second.expiresAt && it->second.generation == cacheGeneration_) {
                 // Cache hit - return cached result
                 log->debug("Cache hit for rule {}", ruleName);
-                PerformanceCounters::instance().recordExecution(it->second.result->isSuccess(), false, true, false, false);
+                PerformanceCounters::instance().recordExecution(it->second.result->isSuccess(), false, true, false,
+                                                                false);
                 return *it->second.result;
             }
             // Cache expired or invalidated - remove it
@@ -567,8 +565,8 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     }
 
     RuleResult result;
-    result.ruleName = name;  // Use human-readable name instead of ID
-    result.ruleId = id;      // Set the rule ID
+    result.ruleName = name; // Use human-readable name instead of ID
+    result.ruleId = id;     // Set the rule ID
     result.executedAt = std::chrono::steady_clock::now();
 
     // Preference: inactive rules are completely skipped - no result, no evaluation
@@ -606,7 +604,6 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
 
         // Validate parameter types before execution
         ParameterValidator::validateTypes(parameters);
-
 
         // Step 1: Execute child rules (bottom-up / bubble-up)
         if (!childRules.empty()) {
@@ -704,7 +701,8 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     return result;
 }
 
-std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters) {
+std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& context,
+                                                const std::vector<RuleParameter>& parameters) {
     std::vector<RuleResult> results;
     results.reserve(childRules.size());
 
@@ -807,9 +805,7 @@ Rule Rule::contains(const std::string& parameterName, const std::string& substri
 // ============================================================================
 
 Rule::Builder Rule::create(Id id, const std::string& expression, bool active) {
-    return Builder(id)
-        .withExpression(expression)
-        .active(active);
+    return Builder(id).withExpression(expression).active(active);
 }
 
 // ============================================================================
@@ -819,7 +815,7 @@ Rule::Builder Rule::create(Id id, const std::string& expression, bool active) {
 int Rule::invalidateCache() {
     std::lock_guard<std::mutex> lock(cacheMutex_);
     ++cacheGeneration_;
-    cache_.clear();  // Clear all cached entries
+    cache_.clear(); // Clear all cached entries
     return cacheGeneration_;
 }
 

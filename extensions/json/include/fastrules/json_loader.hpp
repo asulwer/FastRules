@@ -1,19 +1,19 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
-#include <memory>
 
 #include <nlohmann/json.hpp>
 
-#include <fastrules/workflow.hpp>
 #include <fastrules/rule.hpp>
+#include <fastrules/workflow.hpp>
 
 namespace fastrules {
 
 // JSON serialization/deserialization for workflows and rules
 class JsonLoader {
-public:
+  public:
     // Load workflow from JSON string
     [[nodiscard]] static Workflow loadWorkflow(const std::string& jsonString);
 
@@ -31,17 +31,17 @@ public:
     [[nodiscard]] static std::string saveRule(const Rule& rule);
     [[nodiscard]] static std::string saveRulePretty(const Rule& rule);
 
-private:
+  private:
     [[nodiscard]] static std::shared_ptr<Rule> parseRule(const nlohmann::json& j);
     [[nodiscard]] static nlohmann::json serializeRule(const Rule& rule);
 
-private:
+  private:
     // Depth-tracking implementations. childRules nesting is bounded so that
     // hostile or malformed JSON cannot drive unbounded recursion.
     [[nodiscard]] static std::shared_ptr<Rule> parseRuleAtDepth(const nlohmann::json& j, int depth);
     [[nodiscard]] static nlohmann::json serializeRuleAtDepth(const Rule& rule, int depth);
 
-public:
+  public:
 };
 
 } // namespace fastrules

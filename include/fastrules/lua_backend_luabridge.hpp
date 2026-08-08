@@ -14,7 +14,7 @@ namespace fastrules {
 // ============================================================================
 
 class LuaBridge3Backend : public LuaBackend {
-public:
+  public:
     LuaBridge3Backend();
     ~LuaBridge3Backend() override;
 
@@ -29,13 +29,10 @@ public:
     void compileAction(const std::string& id, const std::string& code) override;
 
     // ── Execution ───────────────────────────────────────────────────────────
-    [[nodiscard]] std::unique_ptr<LuaValue> evaluate(
-        const std::string& id,
-        const std::vector<std::pair<std::string, std::any>>& params) override;
+    [[nodiscard]] std::unique_ptr<LuaValue>
+    evaluate(const std::string& id, const std::vector<std::pair<std::string, std::any>>& params) override;
 
-    void executeAction(
-        const std::string& id,
-        const std::vector<std::pair<std::string, std::any>>& params) override;
+    void executeAction(const std::string& id, const std::vector<std::pair<std::string, std::any>>& params) override;
 
     // ── Coroutines ──────────────────────────────────────────────────────────
     [[nodiscard]] void* createCoroutine(const std::string& id) override;
@@ -53,7 +50,7 @@ public:
     // ── Native function / predicate registry ────────────────────────────────
     void registerFunction(const std::string& name, LuaNativeFunc func) override;
     void registerPredicate(const std::string& name, LuaPredicateFunc func) override;
-    
+
     // Helper for predicate lookup (used by C handler)
     LuaPredicateFunc* getPredicate(const std::string& name);
 
@@ -92,10 +89,11 @@ public:
     // ── Type / Action binding (stubs -- full implementation later) ──────────
     void bindTypes(TypeRegistry* registry) override;
     void bindActions(ActionCallbacks* callbacks) override;
-    void setRegisteredTypeGlobal(const std::string& name, const std::type_index& type, const std::any& value, TypeRegistry* registry) override;
+    void setRegisteredTypeGlobal(const std::string& name, const std::type_index& type, const std::any& value,
+                                 TypeRegistry* registry) override;
     void clearRegisteredTypeGlobal(const std::string& name) override;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> pImpl_;
 };

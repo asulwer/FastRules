@@ -1,20 +1,20 @@
 /**
  * @file test_concurrent_compilation.cpp
  * @brief Tests for concurrent workflow compilation
- * 
+ *
  * Tests cover:
  * - Parallel compilation of independent rules
  * - Compilation level ordering (child rules before parents)
  * - Error handling during parallel compilation
  * - Performance comparison with sequential compilation
  * - Thread safety verification
- * 
+ *
  * Test Framework: doctest
  */
 
+#include <chrono>
 #include <doctest/doctest.h>
 #include <fastrules.hpp>
-#include <chrono>
 #include <thread>
 
 using namespace fastrules;
@@ -124,11 +124,9 @@ TEST_CASE("Workflow compileParallel execution works after parallel compilation")
     auto results = workflow.execute(engine, params);
 
     // Find the successful result (rule 5)
-    auto it = std::find_if(results.begin(), results.end(), [](const RuleResult& r) {
-        return r.isSuccess();
-    });
-    REQUIRE(it != results.end());  // At least one rule should pass
-    REQUIRE(it->ruleId == 5);  // Rule 5 should be successful
+    auto it = std::find_if(results.begin(), results.end(), [](const RuleResult& r) { return r.isSuccess(); });
+    REQUIRE(it != results.end()); // At least one rule should pass
+    REQUIRE(it->ruleId == 5);     // Rule 5 should be successful
 }
 
 TEST_CASE("Workflow compileParallel error handling") {
@@ -173,7 +171,7 @@ TEST_CASE("Workflow compileParallel performance vs sequential") {
     workflowSeq.id = 7;
     workflowSeq.name = "Sequential compilation";
     workflowSeq.rules = workflow.rules;
-    
+
     auto start = std::chrono::steady_clock::now();
     workflowSeq.compile(engine);
     auto seqTime = std::chrono::steady_clock::now() - start;
@@ -183,7 +181,7 @@ TEST_CASE("Workflow compileParallel performance vs sequential") {
     workflowPar.id = 8;
     workflowPar.name = "Parallel compilation";
     workflowPar.rules = workflow.rules;
-    
+
     start = std::chrono::steady_clock::now();
     workflowPar.compileParallel(engine, 4);
     auto parTime = std::chrono::steady_clock::now() - start;
@@ -192,10 +190,10 @@ TEST_CASE("Workflow compileParallel performance vs sequential") {
     // Allow 20% variance for timing noise
     auto parMs = std::chrono::duration_cast<std::chrono::milliseconds>(parTime).count();
     auto seqMs = std::chrono::duration_cast<std::chrono::milliseconds>(seqTime).count();
-    
+
     // Just log the times - don't fail on performance
     MESSAGE("Sequential: " << seqMs << "ms, Parallel: " << parMs << "ms");
-    
+
     // Both should be compiled successfully
     REQUIRE(workflowSeq.isCompiled());
     REQUIRE(workflowPar.isCompiled());
@@ -226,11 +224,9 @@ TEST_CASE("Workflow compileParallel with expressions and actions") {
     auto results = workflow.execute(engine, params);
 
     // Find the successful result (rule 5)
-    auto it = std::find_if(results.begin(), results.end(), [](const RuleResult& r) {
-        return r.isSuccess();
-    });
-    REQUIRE(it != results.end());  // At least one rule should pass
-    REQUIRE(it->ruleId == 5);  // Rule 5 should be successful
+    auto it = std::find_if(results.begin(), results.end(), [](const RuleResult& r) { return r.isSuccess(); });
+    REQUIRE(it != results.end()); // At least one rule should pass
+    REQUIRE(it->ruleId == 5);     // Rule 5 should be successful
 }
 
 TEST_CASE("Workflow compileParallel single thread") {
@@ -266,7 +262,7 @@ TEST_CASE("Workflow compileParallel default thread count") {
     }
 
     // Compile with default thread count (hardware concurrency)
-    workflow.compileParallel(engine);  // 0 means default
+    workflow.compileParallel(engine); // 0 means default
 
     REQUIRE(workflow.isCompiled());
 }

@@ -1,14 +1,14 @@
 #include <fastrules/json_repository.hpp>
 
-#include <fastrules/rule.hpp>
 #include <atomic>
+#include <chrono>
+#include <fastrules/rule.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
-#include <chrono>
 #include <thread>
 
 namespace fastrules {
@@ -25,13 +25,11 @@ namespace {
 std::filesystem::path makeTempPath(const std::filesystem::path& target) {
     static std::atomic<unsigned long long> counter{0};
     std::ostringstream suffix;
-    suffix << ".tmp." << std::this_thread::get_id() << '.'
-           << counter.fetch_add(1, std::memory_order_relaxed);
+    suffix << ".tmp." << std::this_thread::get_id() << '.' << counter.fetch_add(1, std::memory_order_relaxed);
     std::filesystem::path tmp = target;
     tmp += suffix.str();
     return tmp;
 }
-
 
 /// Replace @p target with @p tmp, retrying briefly on transient failures.
 ///
@@ -52,14 +50,13 @@ void atomicReplace(const std::filesystem::path& tmp, const std::filesystem::path
     throw std::runtime_error("Failed to replace " + target.string() + " with " + tmp.string());
 }
 
-}  // namespace
+} // namespace
 
 // ============================================================================
 // JsonRuleRepository
 // ============================================================================
 
-JsonRuleRepository::JsonRuleRepository(const std::filesystem::path& filepath)
-    : filepath_(filepath) {
+JsonRuleRepository::JsonRuleRepository(const std::filesystem::path& filepath) : filepath_(filepath) {
     load();
 }
 
@@ -67,8 +64,7 @@ JsonRuleRepository::~JsonRuleRepository() {
     // Honor the documented "written on destruction" contract. Never throw.
     try {
         flush();
-    } catch (...) {
-    }
+    } catch (...) {}
 }
 
 void JsonRuleRepository::upsert(nlohmann::json&& item) {
@@ -126,9 +122,7 @@ std::vector<Rule> JsonRuleRepository::findAll() {
 void JsonRuleRepository::remove(int id) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = std::remove_if(data_.begin(), data_.end(),
-        [id](const nlohmann::json& item) {
-            return item.contains("id") && item["id"] == id;
-        });
+                             [id](const nlohmann::json& item) { return item.contains("id") && item["id"] == id; });
     if (it != data_.end()) {
         data_.erase(it, data_.end());
         dirty_ = true;
@@ -234,7 +228,7 @@ nlohmann::json JsonRuleRepository::ruleToJson(const Rule& rule) const {
 
 Rule JsonRuleRepository::jsonToRule(const nlohmann::json& j) const {
     Rule rule;
-    
+
     try {
         if (j.is_object()) {
             if (j.contains("id") && j["id"].is_number_integer()) {
@@ -271,7 +265,7 @@ Rule JsonRuleRepository::jsonToRule(const nlohmann::json& j) const {
     } catch (...) {
         // Silently ignore any parse errors and return partially filled rule
     }
-    
+
     return rule;
 }
 

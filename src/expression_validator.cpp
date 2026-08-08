@@ -1,24 +1,24 @@
 /**
  * @file expression_validator.cpp
  * @brief Lua expression validation and security checking
- * 
+ *
  * The ExpressionValidator provides multiple layers of validation for
  * Lua expressions before they are compiled and executed:
- * 
+ *
  * 1. Syntax validation - brackets, parentheses, string literals
  * 2. Dangerous pattern detection - security-sensitive Lua functions
  * 3. Full compilation test - verify expression compiles successfully
- * 
+ *
  * Security Model:
  * - Expressions are sandboxed, but validation catches attempts to
  *   access dangerous functions before they reach the Lua runtime
  * - Dangerous patterns include: os.execute, io.open, loadfile, etc.
  * - Warnings are issued for potential issues (infinite loops)
- * 
+ *
  * Validation Levels:
  * - Light: validate() - syntax and pattern checks only
  * - Full: isValidLua() - syntax, patterns, AND compilation test
- * 
+ *
  * Thread Safety:
  * - All methods are thread-safe (no mutable state)
  * - Safe to validate expressions from multiple threads
@@ -34,31 +34,33 @@ namespace fastrules {
 
 /**
  * @brief Validate expression by compiling it
- * 
+ *
  * Performs full validation:
  * 1. Runs validate() for syntax/pattern checks
  * 2. Attempts actual Lua compilation
  * 3. Cleans up the compiled reference
- * 
+ *
  * This is the most thorough validation but requires a LuaEngine.
  * Use for user-input expressions before saving.
- * 
+ *
  * @param expression The Lua expression to validate
  * @param engine LuaEngine for compilation test
  * @return true if expression is valid Lua, false otherwise
  */
 bool ExpressionValidator::isValidLua(const std::string& expression, LuaEngine& engine) {
-    if (expression.empty()) return true;
-    
+    if (expression.empty())
+        return true;
+
     // First do quick syntax check (fast path)
     auto result = validate(expression);
-    if (!result.valid) return false;
-    
+    if (!result.valid)
+        return false;
+
     // Then try actual compilation
     try {
         auto ref = engine.compileExpression(expression);
         if (ref.has_value()) {
-            engine.releaseRef(ref.value());  // Clean up test compilation
+            engine.releaseRef(ref.value()); // Clean up test compilation
             return true;
         }
         return false;
@@ -74,16 +76,16 @@ bool ExpressionValidator::isValidLua(const std::string& expression, LuaEngine& e
 
 /**
  * @brief Validate expression syntax and check for dangerous patterns
- * 
+ *
  * Performs static analysis without compilation:
  * - Bracket/parenthesis matching
  * - String literal closure
  * - Dangerous pattern detection
  * - Warning generation
- * 
+ *
  * Fast and doesn't require LuaEngine. Use for real-time validation
  * as user types (e.g., in an editor).
- * 
+ *
  * @param expression The Lua expression to validate
  * @return ValidationResult with valid flag, errors, and warnings
  */
@@ -111,12 +113,18 @@ ExpressionValidator::ValidationResult ExpressionValidator::validate(const std::s
     int openBraces = 0, closeBraces = 0;
 
     for (char c : expression) {
-        if (c == '(') openParens++;
-        else if (c == ')') closeParens++;
-        else if (c == '[') openBrackets++;
-        else if (c == ']') closeBrackets++;
-        else if (c == '{') openBraces++;
-        else if (c == '}') closeBraces++;
+        if (c == '(')
+            openParens++;
+        else if (c == ')')
+            closeParens++;
+        else if (c == '[')
+            openBrackets++;
+        else if (c == ']')
+            closeBrackets++;
+        else if (c == '{')
+            openBraces++;
+        else if (c == '}')
+            closeBraces++;
     }
 
     // Report mismatched brackets
@@ -143,7 +151,7 @@ ExpressionValidator::ValidationResult ExpressionValidator::validate(const std::s
             stringDelim = c;
         } else if (inString && c == stringDelim) {
             // Check if escaped with backslash
-            if (i == 0 || expression[i-1] != '\\') {
+            if (i == 0 || expression[i - 1] != '\\') {
                 inString = false;
             }
         }
@@ -166,10 +174,10 @@ ExpressionValidator::ValidationResult ExpressionValidator::validate(const std::s
 
 /**
  * @brief Check if expression contains dangerous patterns
- * 
+ *
  * Convenience method that returns true if any dangerous
  * patterns are found in the expression.
- * 
+ *
  * @param expression The Lua expression to check
  * @return true if dangerous patterns found, false otherwise
  */
@@ -179,10 +187,10 @@ bool ExpressionValidator::containsDangerousPatterns(const std::string& expressio
 
 /**
  * @brief Find all dangerous patterns in an expression
- * 
+ *
  * Searches for security-sensitive Lua functions and patterns.
  * Performs case-insensitive matching.
- * 
+ *
  * @param expression The Lua expression to scan
  * @return Vector of descriptions of dangerous patterns found
  */
@@ -233,7 +241,7 @@ std::vector<std::string> ExpressionValidator::findDangerousPatterns(const std::s
     // Convert to lowercase for case-insensitive search
     std::string lowerExpr = expression;
     std::transform(lowerExpr.begin(), lowerExpr.end(), lowerExpr.begin(),
-        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
     // Check each dangerous pattern
     for (const auto& [pattern, description] : patterns) {
@@ -247,16 +255,17 @@ std::vector<std::string> ExpressionValidator::findDangerousPatterns(const std::s
 
 /**
  * @brief Validate Lua syntax only
- * 
+ *
  * Performs syntax validation without dangerous pattern checks.
  * Useful when you want to allow "dangerous" functions in a
  * trusted environment but still check syntax.
- * 
+ *
  * @param expression The Lua expression to validate
  * @return true if syntax is valid, false otherwise
  */
 bool ExpressionValidator::isValidLuaSyntax(const std::string& expression) {
-    if (expression.empty()) return true;
+    if (expression.empty())
+        return true;
 
     auto result = validate(expression);
     return result.valid;
@@ -264,18 +273,18 @@ bool ExpressionValidator::isValidLuaSyntax(const std::string& expression) {
 
 /**
  * @brief Get list of dangerous patterns to check for
- * 
+ *
  * Returns pairs of:
  * - Pattern string (lowercase) to search for
  * - Human-readable description of why it's dangerous
- * 
+ *
  * Categories of dangerous patterns:
  * - OS interaction (os.execute, os.exit)
  * - File system (io.open, io.popen)
  * - Code loading (loadfile, dofile, require)
  * - Debug access (debug.*)
  * - Metatable bypass (rawset, rawget)
- * 
+ *
  * @return Vector of pattern/description pairs
  */
 std::vector<std::pair<std::string, std::string>> ExpressionValidator::getDangerousPatterns() {

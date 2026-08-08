@@ -1,11 +1,11 @@
 #pragma once
 
-#include <fastrules/repository.hpp>
 #include <fastrules/db_bool.hpp>
-#include <soci/soci.h>
+#include <fastrules/repository.hpp>
 #include <memory>
-#include <string>
 #include <shared_mutex>
+#include <soci/soci.h>
+#include <string>
 
 namespace fastrules {
 namespace ext {
@@ -21,45 +21,47 @@ namespace ext {
  *   SQLite:     "rules.db"
  */
 class DbRuleRepository : public IRuleRepository {
-public:
+  public:
     /**
      * Construct with SOCI session.
      * The session must already be connected to the database.
      */
     explicit DbRuleRepository(std::shared_ptr<soci::session> session);
     ~DbRuleRepository() override = default;
-    
+
     void save(const Rule& rule) override;
     std::optional<Rule> findById(int id) override;
     std::vector<Rule> findAll() override;
     void remove(int id) override;
     bool exists(int id) override;
     size_t count() override;
-    
+
     /**
      * Create the database schema if it doesn't exist.
      * Safe to call multiple times (idempotent).
      */
     void createSchema();
-    
+
     /**
      * Delete all rules. Use with caution.
      */
     void clear();
-    
+
     /**
      * Get the underlying SOCI session.
      */
-    soci::session& session() { return *session_; }
+    soci::session& session() {
+        return *session_;
+    }
 
-private:
+  private:
     std::shared_ptr<soci::session> session_;
-    mutable std::shared_mutex mutex_;  // Read-write lock for thread safety
-    
+    mutable std::shared_mutex mutex_; // Read-write lock for thread safety
+
     Rule rowToRule(soci::row& row);
     void insertRule(const Rule& rule);
     void updateRule(const Rule& rule);
-    
+
     friend class DbWorkflowRepository;
 };
 
@@ -67,22 +69,24 @@ private:
  * Database-backed implementation of IWorkflowRepository using SOCI.
  */
 class DbWorkflowRepository : public IWorkflowRepository {
-public:
+  public:
     explicit DbWorkflowRepository(std::shared_ptr<soci::session> session);
     ~DbWorkflowRepository() override = default;
-    
+
     void save(const Workflow& workflow) override;
     std::optional<Workflow> findById(int id) override;
     std::vector<Workflow> findAll() override;
     void remove(int id) override;
     bool exists(int id) override;
     size_t count() override;
-    
+
     void createSchema();
     void clear();
-    soci::session& session() { return *session_; }
+    soci::session& session() {
+        return *session_;
+    }
 
-private:
+  private:
     /// Load a workflow assuming the caller already holds mutex_.
     /// Exists so findAll() does not re-acquire the shared_mutex it is holding,
     /// which is undefined behaviour and can deadlock.
@@ -96,19 +100,21 @@ private:
  * Database-backed implementation of IVersionRepository using SOCI.
  */
 class DbVersionRepository : public IVersionRepository {
-public:
+  public:
     explicit DbVersionRepository(std::shared_ptr<soci::session> session);
     ~DbVersionRepository() override = default;
-    
+
     void saveVersion(const RuleVersion& version, int ruleId) override;
     std::vector<RuleVersion> findVersionsForRule(int ruleId) override;
     std::optional<RuleVersion> findVersion(int ruleId, const std::string& versionId) override;
     void removeAllVersionsForRule(int ruleId) override;
-    
-    void createSchema();
-    soci::session& session() { return *session_; }
 
-private:
+    void createSchema();
+    soci::session& session() {
+        return *session_;
+    }
+
+  private:
     /// Map a result row to a RuleVersion, tolerating NULL columns.
     static RuleVersion rowToVersion(soci::row& row, int ruleId);
 
@@ -120,15 +126,13 @@ private:
  * Convenience factory for creating database connections.
  */
 class DbConnectionFactory {
-public:
+  public:
     /**
      * Create a SOCI session for the given backend.
      * Backend: "postgresql", "mysql", "sqlite3", "odbc"
      */
-    static std::shared_ptr<soci::session> create(
-        const std::string& backend,
-        const std::string& connectionString);
-    
+    static std::shared_ptr<soci::session> create(const std::string& backend, const std::string& connectionString);
+
     /**
      * Create all repositories for a given session.
      * Also creates schema if needed.

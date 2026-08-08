@@ -1,11 +1,11 @@
 #include "fastrules/sandbox.hpp"
-#include "fastrules/logger.hpp"
 #include "fastrules/input_validator.hpp"
+#include "fastrules/logger.hpp"
 
-#include <lua.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <lua.hpp>
 #include <regex>
 
 namespace fastrules {
@@ -24,11 +24,11 @@ static const char kSandboxDataKey = 0;
 struct SandboxStateData {
     // Instruction limiting
     size_t instructionCount = 0;
-    size_t instructionLimit = 0;   // 0 == unlimited
+    size_t instructionLimit = 0; // 0 == unlimited
 
     // Memory limiting (tracks allocations routed through limitAlloc)
     size_t memUsed = 0;
-    size_t memLimit = 0;           // 0 == unlimited
+    size_t memLimit = 0; // 0 == unlimited
 
     // Saved original allocator so it can be restored on removeSandbox
     lua_Alloc origAlloc = nullptr;
@@ -52,14 +52,15 @@ static void* sandboxLimitAlloc(void* ud, void* ptr, size_t osize, size_t nsize) 
 
     if (nsize == 0) {
         std::free(ptr);
-        if (d) d->memUsed -= (freed <= d->memUsed) ? freed : d->memUsed;
+        if (d)
+            d->memUsed -= (freed <= d->memUsed) ? freed : d->memUsed;
         return nullptr;
     }
 
     if (d && d->memLimit != 0) {
         size_t projected = d->memUsed - ((freed <= d->memUsed) ? freed : d->memUsed) + nsize;
         if (projected > d->memLimit) {
-            return nullptr;  // deny: triggers Lua out-of-memory handling
+            return nullptr; // deny: triggers Lua out-of-memory handling
         }
     }
 
@@ -96,40 +97,31 @@ static void sandboxInstructionHook(lua_State* L, lua_Debug* ar) {
     }
     d->instructionCount += static_cast<size_t>(kInstructionHookStep);
     if (d->instructionCount > d->instructionLimit) {
-        luaL_error(L, "Sandbox instruction limit exceeded (%d)",
-                   static_cast<int>(d->instructionLimit));
+        luaL_error(L, "Sandbox instruction limit exceeded (%d)", static_cast<int>(d->instructionLimit));
     }
 }
 
 SandboxConfig::SandboxConfig()
-    : maxMemoryBytes_(1024 * 1024 * 100)  // 100 MB default
-    , maxInstructions_(1000000)           // 1 million instructions default
-    , enabled_(true) {
-
+    : maxMemoryBytes_(1024 * 1024 * 100) // 100 MB default
+      ,
+      maxInstructions_(1000000) // 1 million instructions default
+      ,
+      enabled_(true) {
     // Initialize restricted modules.
     // NOTE: "coroutine" is intentionally NOT restricted by default because the
     // engine exposes coroutine-based features; nil-ing it here would break them.
-    restrictedModules_ = {
-        "os", "io", "debug", "package"
-    };
+    restrictedModules_ = {"os", "io", "debug", "package"};
 
     // Initialize restricted functions
-    restrictedFunctions_ = {
-        "dofile", "loadfile", "load", "loadstring",
-        "require", "module", "setmetatable", "getmetatable",
-        "rawget", "rawset", "rawequal", "collectgarbage",
-        "gcinfo", "newproxy", "system", "exec", "spawn", "popen"
-    };
+    restrictedFunctions_ = {"dofile",       "loadfile",     "load",   "loadstring", "require",  "module",
+                            "setmetatable", "getmetatable", "rawget", "rawset",     "rawequal", "collectgarbage",
+                            "gcinfo",       "newproxy",     "system", "exec",       "spawn",    "popen"};
 
     // Initialize allowed modules (whitelist approach)
-    allowedModules_ = {
-        "math", "string", "table", "bit32"
-    };
+    allowedModules_ = {"math", "string", "table", "bit32"};
 
     // Initialize allowed functions (whitelist approach)
-    allowedFunctions_ = {
-        "print", "type", "next", "ipairs", "pairs", "tonumber", "tostring"
-    };
+    allowedFunctions_ = {"print", "type", "next", "ipairs", "pairs", "tonumber", "tostring"};
 }
 
 void SandboxConfig::setEnabled(bool enabled) {
@@ -216,9 +208,7 @@ const std::unordered_set<std::string>& SandboxConfig::getRestrictedModules() con
     return restrictedModules_;
 }
 
-SandboxManager::SandboxManager()
-    : config_(std::make_unique<SandboxConfig>()) {
-}
+SandboxManager::SandboxManager() : config_(std::make_unique<SandboxConfig>()) {}
 
 SandboxManager::~SandboxManager() = default;
 
@@ -228,11 +218,11 @@ SandboxConfig& SandboxManager::getConfig() {
 
 void SandboxManager::applySandbox(lua_State* lua) {
     if (!lua) {
-        return;  // Silently ignore null Lua state
+        return; // Silently ignore null Lua state
     }
 
     if (!config_->isEnabled()) {
-        return;  // Sandboxing is disabled
+        return; // Sandboxing is disabled
     }
 
     {
@@ -251,9 +241,9 @@ void SandboxManager::applySandbox(lua_State* lua) {
             lua_pop(lua, 1);
 
             if (registered == existing->second.get()) {
-                return;  // Genuinely already sandboxed
+                return; // Genuinely already sandboxed
             }
-            sandboxedStates_.erase(existing);  // Stale: re-sandbox below
+            sandboxedStates_.erase(existing); // Stale: re-sandbox below
         }
     }
 
@@ -312,8 +302,7 @@ void SandboxManager::removeSandbox(lua_State* lua) {
     // Restore whatever hook we displaced (e.g. LuaEngine's timeout hook)
     // rather than clearing the slot outright.
     if (d && d->chainedHook != nullptr) {
-        lua_sethook(lua, d->chainedHook, d->chainedMask,
-                    d->chainedCount > 0 ? d->chainedCount : kInstructionHookStep);
+        lua_sethook(lua, d->chainedHook, d->chainedMask, d->chainedCount > 0 ? d->chainedCount : kInstructionHookStep);
     } else {
         lua_sethook(lua, nullptr, 0, 0);
     }
@@ -348,7 +337,7 @@ bool SandboxManager::isSandboxed(lua_State* lua) const {
 
 void SandboxManager::validateCode(const std::string& code) const {
     if (!config_->isEnabled()) {
-        return;  // Sandboxing is disabled
+        return; // Sandboxing is disabled
     }
 
     // Use input validator to check for dangerous patterns
@@ -366,9 +355,7 @@ void SandboxManager::validateCode(const std::string& code) const {
     // obfuscate names (e.g. _G["o".."s"]). It exists to reject obvious attempts.
 
     // Dotted module accesses are unambiguous; a substring match is sufficient.
-    static const std::vector<std::string> dangerousModulePrefixes = {
-        "os.", "io.", "debug.", "package."
-    };
+    static const std::vector<std::string> dangerousModulePrefixes = {"os.", "io.", "debug.", "package."};
     std::string lowerCode = code;
     std::transform(lowerCode.begin(), lowerCode.end(), lowerCode.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -380,11 +367,10 @@ void SandboxManager::validateCode(const std::string& code) const {
 
     // Bare global names are matched on word boundaries so innocent identifiers
     // such as "payload", "reload", or "download" are not flagged.
-    static const std::regex dangerousNames(
-        R"(\b(load|loadstring|loadfile|dofile|require|module|setmetatable|)"
-        R"(getmetatable|rawget|rawset|rawequal|collectgarbage|gcinfo|newproxy|)"
-        R"(system|exec|spawn|popen)\b)",
-        std::regex::icase);
+    static const std::regex dangerousNames(R"(\b(load|loadstring|loadfile|dofile|require|module|setmetatable|)"
+                                           R"(getmetatable|rawget|rawset|rawequal|collectgarbage|gcinfo|newproxy|)"
+                                           R"(system|exec|spawn|popen)\b)",
+                                           std::regex::icase);
     std::smatch match;
     if (std::regex_search(code, match, dangerousNames)) {
         throw SandboxViolationException("Dangerous pattern detected: " + match.str(1));
@@ -429,7 +415,7 @@ void SandboxManager::setMemoryLimit(lua_State* lua, size_t maxBytes) {
     std::lock_guard<std::mutex> lock(statesMutex_);
     auto it = sandboxedStates_.find(lua);
     if (it == sandboxedStates_.end()) {
-        return;  // Only meaningful on a sandboxed state
+        return; // Only meaningful on a sandboxed state
     }
     SandboxStateData* d = it->second.get();
     d->memLimit = maxBytes;
@@ -452,7 +438,7 @@ void SandboxManager::setInstructionLimit(lua_State* lua, size_t maxInstructions)
     std::lock_guard<std::mutex> lock(statesMutex_);
     auto it = sandboxedStates_.find(lua);
     if (it == sandboxedStates_.end()) {
-        return;  // Only meaningful on a sandboxed state
+        return; // Only meaningful on a sandboxed state
     }
     SandboxStateData* d = it->second.get();
     d->instructionLimit = maxInstructions;
@@ -471,7 +457,7 @@ void SandboxManager::setInstructionLimit(lua_State* lua, size_t maxInstructions)
     }
 
     if (maxInstructions == 0 && d->chainedHook == nullptr) {
-        lua_sethook(lua, nullptr, 0, 0);  // unlimited and nothing to chain
+        lua_sethook(lua, nullptr, 0, 0); // unlimited and nothing to chain
     } else {
         // Our hook runs the chained one too, so a count hook must fire at
         // least as often as the hook it replaced.
@@ -489,10 +475,7 @@ SandboxManager& getSandboxManager() {
     return instance;
 }
 
-SandboxGuard::SandboxGuard(lua_State* lua)
-    : lua_(lua)
-    , wasSandboxed_(false) {
-
+SandboxGuard::SandboxGuard(lua_State* lua) : lua_(lua), wasSandboxed_(false) {
     if (lua_) {
         auto& manager = getSandboxManager();
         wasSandboxed_ = manager.isSandboxed(lua_);

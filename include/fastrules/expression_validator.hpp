@@ -1,20 +1,20 @@
 #pragma once
 
+#include <stdexcept>
 #include <string>
 #include <vector>
-#include <stdexcept>
 
 namespace fastrules {
 
 // Thrown when an expression contains dangerous patterns
 class ExpressionValidationException : public std::runtime_error {
-public:
+  public:
     ExpressionValidationException(const std::string& msg) : std::runtime_error(msg) {}
 };
 
 // Pre-validates Lua expressions for dangerous patterns before compilation
 class ExpressionValidator {
-public:
+  public:
     struct ValidationResult {
         bool valid = true;
         std::vector<std::string> warnings;
@@ -37,7 +37,7 @@ public:
     // Returns true if expression compiles successfully
     static bool isValidLua(const std::string& expression, class LuaEngine& engine);
 
-private:
+  private:
     static std::vector<std::pair<std::string, std::string>> getDangerousPatterns();
 };
 

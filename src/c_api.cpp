@@ -5,16 +5,16 @@
  * Uses only FastRules core - no JSON dependency.
  */
 
-#include <fastrules/fastrules.h>
 #include <fastrules.hpp>
+#include <fastrules/fastrules.h>
 
-#include <memory>
-#include <mutex>
-#include <string>
-#include <vector>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <sstream>
+#include <string>
+#include <vector>
 
 using namespace fastrules;
 
@@ -52,7 +52,8 @@ static std::vector<RuleParameter> parse_params(const char* params_str) {
     while (pos < input.length()) {
         // Find '='
         size_t eq_pos = input.find('=', pos);
-        if (eq_pos == std::string::npos) break;
+        if (eq_pos == std::string::npos)
+            break;
 
         std::string key = input.substr(pos, eq_pos - pos);
 
@@ -68,8 +69,10 @@ static std::vector<RuleParameter> parse_params(const char* params_str) {
         auto trim = [](std::string& s) {
             size_t start = s.find_first_not_of(" \t");
             size_t end = s.find_last_not_of(" \t");
-            if (start == std::string::npos) s = "";
-            else s = s.substr(start, end - start + 1);
+            if (start == std::string::npos)
+                s = "";
+            else
+                s = s.substr(start, end - start + 1);
         };
         trim(key);
         trim(value_str);
@@ -113,9 +116,12 @@ static std::string escape_field(const std::string& s) {
     std::string out;
     out.reserve(s.size());
     for (char c : s) {
-        if (c == ':')      out += "%3A";
-        else if (c == ';') out += "%3B";
-        else               out += c;
+        if (c == ':')
+            out += "%3A";
+        else if (c == ';')
+            out += "%3B";
+        else
+            out += c;
     }
     return out;
 }
@@ -126,7 +132,8 @@ static char* format_results(const std::vector<RuleResult>& results) {
     std::ostringstream oss;
 
     for (size_t i = 0; i < results.size(); ++i) {
-        if (i > 0) oss << ";";
+        if (i > 0)
+            oss << ";";
 
         const auto& result = results[i];
 
@@ -173,13 +180,15 @@ fastrules_engine_t fastrules_engine_create(void) {
 }
 
 void fastrules_engine_destroy(fastrules_engine_t engine) {
-    if (!engine) return;
+    if (!engine)
+        return;
     cleanup_engine_registries(engine);
     delete engine;
 }
 
 const char* fastrules_engine_get_last_error(fastrules_engine_t engine) {
-    if (!engine) return "Null engine pointer";
+    if (!engine)
+        return "Null engine pointer";
     return engine->last_error.c_str();
 }
 
@@ -187,11 +196,7 @@ const char* fastrules_engine_get_last_error(fastrules_engine_t engine) {
 // Workflow Creation (In-Memory)
 // ============================================================================
 
-fastrules_workflow_t fastrules_workflow_create(
-    fastrules_engine_t engine,
-    int id,
-    const char* description
-) {
+fastrules_workflow_t fastrules_workflow_create(fastrules_engine_t engine, int id, const char* description) {
     if (!engine) {
         return nullptr;
     }
@@ -213,16 +218,9 @@ fastrules_workflow_t fastrules_workflow_create(
     }
 }
 
-fastrules_error_t fastrules_workflow_add_rule(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    int id,
-    const char* name,
-    const char* expression,
-    const char* action,
-    const char* description,
-    bool isActive
-) {
+fastrules_error_t fastrules_workflow_add_rule(fastrules_engine_t engine, fastrules_workflow_t workflow, int id,
+                                              const char* name, const char* expression, const char* action,
+                                              const char* description, bool isActive) {
     if (!engine || !workflow) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -258,12 +256,8 @@ fastrules_error_t fastrules_workflow_add_rule(
     }
 }
 
-fastrules_error_t fastrules_workflow_set_rule_priority(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    int rule_id,
-    int priority
-) {
+fastrules_error_t fastrules_workflow_set_rule_priority(fastrules_engine_t engine, fastrules_workflow_t workflow,
+                                                       int rule_id, int priority) {
     if (!engine || !workflow) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -292,7 +286,8 @@ fastrules_error_t fastrules_workflow_set_rule_priority(
 // Store registered types per engine.
 // Guarded by g_registry_mutex: the C API is callable from any thread and these
 // are process-wide maps, so unsynchronised access is a data race.
-static std::map<fastrules_engine_t, std::map<std::string, std::vector<std::pair<std::string, std::string>>>> g_registered_types;
+static std::map<fastrules_engine_t, std::map<std::string, std::vector<std::pair<std::string, std::string>>>>
+    g_registered_types;
 
 // Protects g_registered_types and g_type_registry (declared further down).
 static std::mutex& registry_mutex() {
@@ -300,11 +295,7 @@ static std::mutex& registry_mutex() {
     return m;
 }
 
-fastrules_error_t fastrules_engine_register_type(
-    fastrules_engine_t engine,
-    const char* type_name,
-    const char* fields
-) {
+fastrules_error_t fastrules_engine_register_type(fastrules_engine_t engine, const char* type_name, const char* fields) {
     if (!engine || !type_name || !fields) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -317,7 +308,8 @@ fastrules_error_t fastrules_engine_register_type(
         size_t pos = 0;
         while (pos < fields_str.length()) {
             size_t sep = fields_str.find(';', pos);
-            if (sep == std::string::npos) sep = fields_str.length();
+            if (sep == std::string::npos)
+                sep = fields_str.length();
 
             std::string field_def = fields_str.substr(pos, sep - pos);
             size_t colon = field_def.find(':');
@@ -345,14 +337,8 @@ fastrules_error_t fastrules_engine_register_type(
     }
 }
 
-fastrules_error_t fastrules_add_typed_param(
-    fastrules_engine_t engine,
-    const char* params,
-    const char* name,
-    const char* type_name,
-    const char* fields_values,
-    char** out_params
-) {
+fastrules_error_t fastrules_add_typed_param(fastrules_engine_t engine, const char* params, const char* name,
+                                            const char* type_name, const char* fields_values, char** out_params) {
     if (!engine || !name || !type_name || !fields_values || !out_params) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -384,7 +370,8 @@ fastrules_error_t fastrules_add_typed_param(
         size_t pos = 0;
         while (pos < fv_str.length()) {
             size_t sep = fv_str.find(';', pos);
-            if (sep == std::string::npos) sep = fv_str.length();
+            if (sep == std::string::npos)
+                sep = fv_str.length();
 
             std::string fv = fv_str.substr(pos, sep - pos);
             size_t eq = fv.find('=');
@@ -392,7 +379,8 @@ fastrules_error_t fastrules_add_typed_param(
                 std::string field = fv.substr(0, eq);
                 std::string value = fv.substr(eq + 1);
 
-                if (oss.tellp() > 0) oss << ";";
+                if (oss.tellp() > 0)
+                    oss << ";";
                 oss << name << "." << field << "=" << value;
             }
             pos = sep + 1;
@@ -420,10 +408,7 @@ void fastrules_workflow_destroy(fastrules_workflow_t workflow) {
     delete workflow;
 }
 
-fastrules_error_t fastrules_workflow_compile(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow
-) {
+fastrules_error_t fastrules_workflow_compile(fastrules_engine_t engine, fastrules_workflow_t workflow) {
     if (!engine || !workflow) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -441,12 +426,8 @@ fastrules_error_t fastrules_workflow_compile(
 // Execution
 // ============================================================================
 
-fastrules_error_t fastrules_workflow_execute(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    const char* params_str,
-    char** results
-) {
+fastrules_error_t fastrules_workflow_execute(fastrules_engine_t engine, fastrules_workflow_t workflow,
+                                             const char* params_str, char** results) {
     if (!engine || !workflow || !results) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -471,12 +452,8 @@ fastrules_error_t fastrules_workflow_execute(
     }
 }
 
-fastrules_error_t fastrules_workflow_execute_parallel(
-    fastrules_engine_t engine,
-    fastrules_workflow_t workflow,
-    const char* params_str,
-    char** results
-) {
+fastrules_error_t fastrules_workflow_execute_parallel(fastrules_engine_t engine, fastrules_workflow_t workflow,
+                                                      const char* params_str, char** results) {
     if (!engine || !workflow || !results) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -531,11 +508,7 @@ static void cleanup_engine_registries(fastrules_engine_t engine) {
     g_type_registry.erase(engine);
 }
 
-fastrules_type_t fastrules_register_type(
-    fastrules_engine_t engine,
-    const char* type_name,
-    const char* fields
-) {
+fastrules_type_t fastrules_register_type(fastrules_engine_t engine, const char* type_name, const char* fields) {
     if (!engine || !type_name || !fields) {
         return nullptr;
     }
@@ -549,7 +522,8 @@ fastrules_type_t fastrules_register_type(
         size_t pos = 0;
         while (pos < fields_str.length()) {
             size_t sep = fields_str.find(';', pos);
-            if (sep == std::string::npos) sep = fields_str.length();
+            if (sep == std::string::npos)
+                sep = fields_str.length();
 
             std::string field_def = fields_str.substr(pos, sep - pos);
             size_t colon = field_def.find(':');
@@ -574,10 +548,7 @@ fastrules_type_t fastrules_register_type(
     }
 }
 
-fastrules_object_t fastrules_object_create(
-    fastrules_engine_t engine,
-    fastrules_type_t type
-) {
+fastrules_object_t fastrules_object_create(fastrules_engine_t engine, fastrules_type_t type) {
     if (!engine || !type) {
         return nullptr;
     }
@@ -591,13 +562,9 @@ fastrules_object_t fastrules_object_create(
     }
 }
 
-fastrules_error_t fastrules_object_set_field(
-    fastrules_engine_t engine,
-    fastrules_object_t obj,
-    const char* field_name,
-    const char* value
-) {
-    (void)engine;  // Mark as unused - engine parameter for consistency
+fastrules_error_t fastrules_object_set_field(fastrules_engine_t engine, fastrules_object_t obj, const char* field_name,
+                                             const char* value) {
+    (void)engine; // Mark as unused - engine parameter for consistency
     if (!obj || !field_name || !value) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -610,21 +577,13 @@ fastrules_error_t fastrules_object_set_field(
     }
 }
 
-void fastrules_object_destroy(
-    fastrules_engine_t engine,
-    fastrules_object_t obj
-) {
-    (void)engine;  // Mark as unused - engine parameter for consistency
+void fastrules_object_destroy(fastrules_engine_t engine, fastrules_object_t obj) {
+    (void)engine; // Mark as unused - engine parameter for consistency
     delete obj;
 }
 
-fastrules_error_t fastrules_add_object_param(
-    fastrules_engine_t engine,
-    const char* existing_params,
-    const char* param_name,
-    fastrules_object_t obj,
-    char** out_params
-) {
+fastrules_error_t fastrules_add_object_param(fastrules_engine_t engine, const char* existing_params,
+                                             const char* param_name, fastrules_object_t obj, char** out_params) {
     if (!engine || !param_name || !obj || !out_params) {
         return FASTRULES_ERROR_NULL_PTR;
     }
@@ -643,7 +602,8 @@ fastrules_error_t fastrules_add_object_param(
         // Add object fields as prefixed parameters
         // e.g., "customer" + "age" = "customer.age=25"
         for (const auto& [field_name, value] : obj->field_values) {
-            if (oss.tellp() > 0) oss << ";";
+            if (oss.tellp() > 0)
+                oss << ";";
             oss << param_name << "." << field_name << "=" << value;
         }
 

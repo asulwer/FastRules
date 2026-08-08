@@ -1,7 +1,7 @@
 /**
  * @file timeout_executor.hpp
  * @brief Timeout enforcement for FastRules
- * 
+ *
  * Provides hard timeout enforcement that can't be bypassed by user code.
  */
 
@@ -9,36 +9,35 @@
 
 #include "fastrules/rule_timeout_exception.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <thread>
-#include <atomic>
 
 namespace fastrules {
 
 /**
  * @brief Hard timeout executor
- * 
+ *
  * Enforces hard timeouts that can't be bypassed by user code.
  * Uses multiple layers of timeout enforcement.
  */
 class TimeoutExecutor {
-private:
+  private:
     std::chrono::milliseconds maxExecutionTime_;
     std::atomic<bool> cancelled_{false};
 
-public:
+  public:
     /**
      * @brief Construct timeout executor
-     * 
+     *
      * @param maxExecutionTime Maximum execution time
      */
-    explicit TimeoutExecutor(std::chrono::milliseconds maxExecutionTime)
-        : maxExecutionTime_(maxExecutionTime) {}
+    explicit TimeoutExecutor(std::chrono::milliseconds maxExecutionTime) : maxExecutionTime_(maxExecutionTime) {}
 
     /**
      * @brief Execute function with hard timeout
-     * 
+     *
      * @tparam F Function type
      * @param fn Function to execute
      * @return Function result
@@ -75,8 +74,8 @@ public:
             // The task is still running and owns `task`; it cannot be joined
             // here without waiting for it, which would defeat the timeout.
             worker.detach();
-            throw RuleTimeoutException("Rule execution timed out after " +
-                                     std::to_string(maxExecutionTime_.count()) + " milliseconds");
+            throw RuleTimeoutException("Rule execution timed out after " + std::to_string(maxExecutionTime_.count())
+                                       + " milliseconds");
         }
 
         // Completed in time - reclaim the thread rather than leaking it.
@@ -90,7 +89,7 @@ public:
 
     /**
      * @brief Check if execution has been cancelled
-     * 
+     *
      * @return true if execution has been cancelled
      */
     bool isCancelled() const {
@@ -99,7 +98,7 @@ public:
 
     /**
      * @brief Set maximum execution time
-     * 
+     *
      * @param maxExecutionTime Maximum execution time
      */
     void setMaxExecutionTime(std::chrono::milliseconds maxExecutionTime) {
@@ -108,7 +107,7 @@ public:
 
     /**
      * @brief Get maximum execution time
-     * 
+     *
      * @return Maximum execution time
      */
     std::chrono::milliseconds getMaxExecutionTime() const {
@@ -118,29 +117,29 @@ public:
 
 /**
  * @brief Rule executor with timeout enforcement
- * 
+ *
  * Wraps rule execution with multiple layers of timeout protection.
  */
 class RuleExecutor {
-private:
+  private:
     std::chrono::milliseconds maxExecutionTime_;
     std::chrono::milliseconds softTimeout_;
     std::chrono::milliseconds hardTimeout_;
 
-public:
+  public:
     /**
      * @brief Construct rule executor
-     * 
+     *
      * @param maxExecutionTime Maximum execution time
      */
     explicit RuleExecutor(std::chrono::milliseconds maxExecutionTime = std::chrono::seconds(30))
-        : maxExecutionTime_(maxExecutionTime)
-        , softTimeout_(clampNonNegative(maxExecutionTime - std::chrono::milliseconds(100)))
-        , hardTimeout_(maxExecutionTime + std::chrono::milliseconds(100)) {}
+        : maxExecutionTime_(maxExecutionTime),
+          softTimeout_(clampNonNegative(maxExecutionTime - std::chrono::milliseconds(100))),
+          hardTimeout_(maxExecutionTime + std::chrono::milliseconds(100)) {}
 
     /**
      * @brief Execute rule with timeout enforcement
-     * 
+     *
      * @tparam F Function type
      * @param fn Function to execute
      * @return Function result
@@ -155,7 +154,7 @@ public:
 
     /**
      * @brief Set maximum execution time
-     * 
+     *
      * @param maxExecutionTime Maximum execution time
      */
     void setMaxExecutionTime(std::chrono::milliseconds maxExecutionTime) {
@@ -172,7 +171,7 @@ public:
 
     /**
      * @brief Get maximum execution time
-     * 
+     *
      * @return Maximum execution time
      */
     std::chrono::milliseconds getMaxExecutionTime() const {
@@ -182,23 +181,22 @@ public:
 
 /**
  * @brief Scoped timeout guard
- * 
+ *
  * RAII-style timeout guard that enforces timeouts for a scope.
  */
 class TimeoutGuard {
-private:
+  private:
     std::chrono::milliseconds timeout_;
     std::atomic<bool> timedOut_{false};
     std::atomic<bool> completed_{false};
 
-public:
+  public:
     /**
      * @brief Construct timeout guard
-     * 
+     *
      * @param timeout Timeout duration
      */
-    explicit TimeoutGuard(std::chrono::milliseconds timeout)
-        : timeout_(timeout) {
+    explicit TimeoutGuard(std::chrono::milliseconds timeout) : timeout_(timeout) {
         // For now, we don't implement active timeout checking in the guard
         // The main timeout enforcement is handled by TimeoutExecutor
     }
@@ -212,7 +210,7 @@ public:
 
     /**
      * @brief Check if timeout has occurred
-     * 
+     *
      * @return true if timeout has occurred
      */
     bool isTimedOut() const {

@@ -1,11 +1,11 @@
 #pragma once
 
 #include "rule_result.hpp"
-#include <optional>
-#include <functional>
 #include <atomic>
-#include <thread>
 #include <chrono>
+#include <functional>
+#include <optional>
+#include <thread>
 
 namespace fastrules {
 
@@ -19,25 +19,35 @@ namespace fastrules {
 //   stream.pause();  // Temporarily halt rule execution
 //   stream.resume(); // Continue
 class StreamingResult {
-public:
+  public:
     using Generator = std::function<std::optional<RuleResult>()>;
 
     explicit StreamingResult(Generator gen) : generator_(std::move(gen)) {}
 
     // Backpressure control
-    void pause() { paused_ = true; }
-    void resume() { paused_ = false; }
-    [[nodiscard]] bool isPaused() const { return paused_.load(); }
+    void pause() {
+        paused_ = true;
+    }
+    void resume() {
+        paused_ = false;
+    }
+    [[nodiscard]] bool isPaused() const {
+        return paused_.load();
+    }
 
     class Iterator {
-    public:
+      public:
         Iterator() = default;
         explicit Iterator(StreamingResult* parent) : parent_(parent) {
             advance();
         }
 
-        RuleResult& operator*() { return current_.value(); }
-        RuleResult* operator->() { return &current_.value(); }
+        RuleResult& operator*() {
+            return current_.value();
+        }
+        RuleResult* operator->() {
+            return &current_.value();
+        }
 
         Iterator& operator++() {
             advance();
@@ -48,7 +58,7 @@ public:
             return hasValue_ != other.hasValue_;
         }
 
-    private:
+      private:
         void advance() {
             if (!parent_) {
                 hasValue_ = false;
@@ -69,10 +79,14 @@ public:
         bool hasValue_ = false;
     };
 
-    Iterator begin() { return Iterator(this); }
-    Iterator end() { return Iterator(); }
+    Iterator begin() {
+        return Iterator(this);
+    }
+    Iterator end() {
+        return Iterator();
+    }
 
-private:
+  private:
     Generator generator_;
     std::atomic<bool> paused_{false};
 };

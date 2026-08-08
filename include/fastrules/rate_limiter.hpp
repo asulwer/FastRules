@@ -3,31 +3,31 @@
 #include "rule_result.hpp"
 
 #include <chrono>
-#include <queue>
-#include <mutex>
-#include <unordered_map>
 #include <memory>
+#include <mutex>
+#include <queue>
+#include <unordered_map>
 
 namespace fastrules {
 
 /**
  * @brief Exception thrown when rate limit is exceeded
- * 
+ *
  * Thrown when a rule exceeds its configured execution rate limit.
  */
 class RateLimitException : public std::runtime_error {
-public:
+  public:
     explicit RateLimitException(const std::string& msg) : std::runtime_error(msg) {}
 };
 
 // Token bucket rate limiter per rule
 class RateLimiter {
-public:
+  public:
     struct Config {
         std::string ruleName;
-        int maxExecutionsPerSecond = 0;  // 0 = unlimited
-        int maxExecutionsPerMinute = 0;    // 0 = unlimited
-        int burstSize = 0;               // 0 = no burst
+        int maxExecutionsPerSecond = 0; // 0 = unlimited
+        int maxExecutionsPerMinute = 0; // 0 = unlimited
+        int burstSize = 0;              // 0 = no burst
 
         bool isEnabled() const {
             return maxExecutionsPerSecond > 0 || maxExecutionsPerMinute > 0;
@@ -58,7 +58,7 @@ public:
     // Reset all counters
     void reset();
 
-private:
+  private:
     struct RuleState {
         Config config;
         std::queue<std::chrono::steady_clock::time_point> secondWindow;

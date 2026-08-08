@@ -1,16 +1,16 @@
 #pragma once
 
-#include <string>
 #include <memory>
+#include <string>
 
-#include <fastrules/workflow.hpp>
 #include <fastrules/rule.hpp>
+#include <fastrules/workflow.hpp>
 
 namespace fastrules {
 
 // XML serialization/deserialization for workflows and rules
 class XmlLoader {
-public:
+  public:
     // Load workflow from XML string
     [[nodiscard]] static Workflow loadWorkflow(const std::string& xmlString);
 

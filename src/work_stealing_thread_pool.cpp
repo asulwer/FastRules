@@ -2,14 +2,12 @@
 #include "fastrules/logger.hpp"
 
 #include <algorithm>
-#include <random>
 #include <chrono>
+#include <random>
 
 namespace fastrules {
 
-WorkStealingThreadPool::WorkStealingThreadPool(size_t numThreads)
-    : stop_(false) {
-
+WorkStealingThreadPool::WorkStealingThreadPool(size_t numThreads) : stop_(false) {
     // Always run at least one worker; numThreads == 0 would otherwise make the
     // random queue selection in enqueue() index with size() - 1 == SIZE_MAX.
     if (numThreads == 0) {
@@ -24,9 +22,7 @@ WorkStealingThreadPool::WorkStealingThreadPool(size_t numThreads)
 
     // Create worker threads
     for (size_t i = 0; i < numThreads; ++i) {
-        workers_.emplace_back([this, i] {
-            workerLoop(i);
-        });
+        workers_.emplace_back([this, i] { workerLoop(i); });
     }
 }
 
@@ -45,7 +41,7 @@ void WorkStealingThreadPool::workerLoop(size_t workerIndex) {
     std::random_device rd;
     std::mt19937 gen(rd());
     std::uniform_int_distribution<size_t> dis(0, localQueues_.size() - 1);
-    
+
     for (;;) {
         const bool stopping = stop_.load(std::memory_order_acquire);
 
@@ -96,7 +92,10 @@ void WorkStealingThreadPool::workerLoop(size_t workerIndex) {
             // their futures are satisfied.
             bool anyWork = false;
             for (const auto& q : localQueues_) {
-                if (!q->empty()) { anyWork = true; break; }
+                if (!q->empty()) {
+                    anyWork = true;
+                    break;
+                }
             }
             if (!anyWork) {
                 break;

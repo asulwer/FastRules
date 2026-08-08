@@ -1,7 +1,7 @@
-#include <fastrules/db_repository.hpp>
-#include <fastrules/db_bool.hpp>
-#include <soci/sqlite3/soci-sqlite3.h>
 #include <ctime>
+#include <fastrules/db_bool.hpp>
+#include <fastrules/db_repository.hpp>
+#include <soci/sqlite3/soci-sqlite3.h>
 
 // Optional backends — only include if available
 #if __has_include(<soci\postgresql.h>)
@@ -15,23 +15,23 @@ extern "C" void register_factory_mysql();
 
 // Windows-specific: Ensure DLLs are found by setting the DLL search path
 #ifdef _WIN32
-#include <windows.h>
-#include <string>
 #include <filesystem>
+#include <string>
+#include <windows.h>
 
 namespace {
-    struct WindowsDllPathSetup {
-        WindowsDllPathSetup() {
-            // Get the executable's directory
-            wchar_t exePath[MAX_PATH];
-            if (GetModuleFileNameW(NULL, exePath, MAX_PATH) != 0) {
-                std::filesystem::path exeDir = std::filesystem::path(exePath).parent_path();
-                // Add the executable directory to the DLL search path
-                SetDllDirectoryW(exeDir.wstring().c_str());
-            }
+struct WindowsDllPathSetup {
+    WindowsDllPathSetup() {
+        // Get the executable's directory
+        wchar_t exePath[MAX_PATH];
+        if (GetModuleFileNameW(NULL, exePath, MAX_PATH) != 0) {
+            std::filesystem::path exeDir = std::filesystem::path(exePath).parent_path();
+            // Add the executable directory to the DLL search path
+            SetDllDirectoryW(exeDir.wstring().c_str());
         }
-    } windowsDllSetup;
-}
+    }
+} windowsDllSetup;
+} // namespace
 #endif
 
 // Static backend registration removed - using SOCI's built-in dynamic loading
@@ -44,92 +44,91 @@ namespace ext {
 // DbRuleRepository
 // ============================================================================
 
-DbRuleRepository::DbRuleRepository(std::shared_ptr<soci::session> session)
-    : session_(std::move(session)) {
+DbRuleRepository::DbRuleRepository(std::shared_ptr<soci::session> session) : session_(std::move(session)) {
     createSchema();
 }
 
 void DbRuleRepository::createSchema() {
-    *session_ << 
-        "CREATE TABLE IF NOT EXISTS rules ("
-        "  id INT PRIMARY KEY,"
-        "  name TEXT,"
-        "  expression TEXT NOT NULL,"
-        "  action TEXT,"
-        "  description TEXT,"
-        "  is_active BOOLEAN DEFAULT TRUE,"
-        "  priority INT DEFAULT 0,"
-        "  timeout_ms INT,"
-        "  cache_duration_ms INT,"
-        "  depends_on_rule_name VARCHAR(255),"  // Reference by name, not ID
-        "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-        "  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
-        ")";
-    
-    *session_ <<
-        "CREATE TABLE IF NOT EXISTS rule_parameters ("
-        "  rule_id INT REFERENCES rules(id) ON DELETE CASCADE,"
-        "  param_name VARCHAR(255),"
-        "  param_order INT,"
-        "  PRIMARY KEY (rule_id, param_name)"
-        ")";
+    *session_ << "CREATE TABLE IF NOT EXISTS rules ("
+                 "  id INT PRIMARY KEY,"
+                 "  name TEXT,"
+                 "  expression TEXT NOT NULL,"
+                 "  action TEXT,"
+                 "  description TEXT,"
+                 "  is_active BOOLEAN DEFAULT TRUE,"
+                 "  priority INT DEFAULT 0,"
+                 "  timeout_ms INT,"
+                 "  cache_duration_ms INT,"
+                 "  depends_on_rule_name VARCHAR(255)," // Reference by name, not ID
+                 "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+                 "  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+                 ")";
+
+    *session_ << "CREATE TABLE IF NOT EXISTS rule_parameters ("
+                 "  rule_id INT REFERENCES rules(id) ON DELETE CASCADE,"
+                 "  param_name VARCHAR(255),"
+                 "  param_order INT,"
+                 "  PRIMARY KEY (rule_id, param_name)"
+                 ")";
 }
 
 void DbRuleRepository::save(const Rule& rule) {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     soci::transaction tr(*session_);
-    
+
     // Check existence without calling exists() to avoid deadlock
     int count = 0;
     *session_ << "SELECT COUNT(*) FROM rules WHERE id = :id", soci::into(count), soci::use(rule.id);
-    
+
     if (count > 0) {
         updateRule(rule);
     } else {
         insertRule(rule);
     }
-    
+
     tr.commit();
 }
 
 void DbRuleRepository::insertRule(const Rule& rule) {
     int timeoutMs = rule.timeout.has_value() ? static_cast<int>(rule.timeout->count()) : -1;
-    int cacheMs   = rule.cacheDuration.has_value() ? static_cast<int>(rule.cacheDuration->count()) : -1;
+    int cacheMs = rule.cacheDuration.has_value() ? static_cast<int>(rule.cacheDuration->count()) : -1;
     std::string dependsOn = rule.dependsOnRuleName.has_value() ? rule.dependsOnRuleName.value() : "";
     DbBool isActive = rule.isActive;
 
-    *session_ << 
-        "INSERT INTO rules (id, name, expression, action, description, is_active, priority, timeout_ms, cache_duration_ms, depends_on_rule_name) "
-        "VALUES (:id, :name, :expr, :act, :desc, :active, :prio, :timeout, :cache, :dep)",
-        soci::use(rule.id), soci::use(rule.name), soci::use(rule.expression), soci::use(rule.action), soci::use(rule.description),
-        soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs), soci::use(cacheMs), soci::use(dependsOn);
+    *session_ << "INSERT INTO rules (id, name, expression, action, description, is_active, priority, timeout_ms, "
+                 "cache_duration_ms, depends_on_rule_name) "
+                 "VALUES (:id, :name, :expr, :act, :desc, :active, :prio, :timeout, :cache, :dep)",
+        soci::use(rule.id), soci::use(rule.name), soci::use(rule.expression), soci::use(rule.action),
+        soci::use(rule.description), soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs),
+        soci::use(cacheMs), soci::use(dependsOn);
 }
 
 void DbRuleRepository::updateRule(const Rule& rule) {
     int timeoutMs = rule.timeout.has_value() ? static_cast<int>(rule.timeout->count()) : -1;
-    int cacheMs   = rule.cacheDuration.has_value() ? static_cast<int>(rule.cacheDuration->count()) : -1;
+    int cacheMs = rule.cacheDuration.has_value() ? static_cast<int>(rule.cacheDuration->count()) : -1;
     std::string dependsOn = rule.dependsOnRuleName.has_value() ? rule.dependsOnRuleName.value() : "";
     DbBool isActive = rule.isActive;
 
-    *session_ <<
-        "UPDATE rules SET "
-        "  name = :name, expression = :expr, action = :act, description = :desc, is_active = :active, "
-        "  priority = :prio, timeout_ms = :timeout, cache_duration_ms = :cache, depends_on_rule_name = :dep, "
-        "  updated_at = CURRENT_TIMESTAMP "
-        "WHERE id = :id",
+    *session_ << "UPDATE rules SET "
+                 "  name = :name, expression = :expr, action = :act, description = :desc, is_active = :active, "
+                 "  priority = :prio, timeout_ms = :timeout, cache_duration_ms = :cache, depends_on_rule_name = :dep, "
+                 "  updated_at = CURRENT_TIMESTAMP "
+                 "WHERE id = :id",
         soci::use(rule.name), soci::use(rule.expression), soci::use(rule.action), soci::use(rule.description),
-        soci::use(isActive), soci::use(rule.priority),
-        soci::use(timeoutMs), soci::use(cacheMs), soci::use(dependsOn), soci::use(rule.id);
+        soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs), soci::use(cacheMs), soci::use(dependsOn),
+        soci::use(rule.id);
 }
 
 std::optional<Rule> DbRuleRepository::findById(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
-    soci::rowset<soci::row> rs = ((*session_).prepare <<
-        "SELECT id, name, expression, action, description, is_active, priority, timeout_ms, cache_duration_ms, depends_on_rule_name "
-        "FROM rules WHERE id = :id", soci::use(id));
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
+    soci::rowset<soci::row> rs =
+        ((*session_).prepare << "SELECT id, name, expression, action, description, is_active, priority, timeout_ms, "
+                                "cache_duration_ms, depends_on_rule_name "
+                                "FROM rules WHERE id = :id",
+         soci::use(id));
+
     auto it = rs.begin();
     auto end = rs.end();
     if (it != end) {
@@ -139,12 +138,13 @@ std::optional<Rule> DbRuleRepository::findById(int id) {
 }
 
 std::vector<Rule> DbRuleRepository::findAll() {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
     std::vector<Rule> rules;
-    soci::rowset<soci::row> rs = ((*session_).prepare <<
-        "SELECT id, name, expression, action, description, is_active, priority, timeout_ms, cache_duration_ms, depends_on_rule_name FROM rules");
-    
+    soci::rowset<soci::row> rs =
+        ((*session_).prepare << "SELECT id, name, expression, action, description, is_active, priority, timeout_ms, "
+                                "cache_duration_ms, depends_on_rule_name FROM rules");
+
     for (auto& row : rs) {
         rules.push_back(rowToRule(row));
     }
@@ -152,30 +152,30 @@ std::vector<Rule> DbRuleRepository::findAll() {
 }
 
 void DbRuleRepository::remove(int id) {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     *session_ << "DELETE FROM rules WHERE id = :id", soci::use(id);
 }
 
 bool DbRuleRepository::exists(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
     int count = 0;
     *session_ << "SELECT COUNT(*) FROM rules WHERE id = :id", soci::into(count), soci::use(id);
     return count > 0;
 }
 
 size_t DbRuleRepository::count() {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
     size_t count = 0;
     *session_ << "SELECT COUNT(*) FROM rules", soci::into(count);
     return count;
 }
 
 void DbRuleRepository::clear() {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     *session_ << "DELETE FROM rule_parameters";
     *session_ << "DELETE FROM rules";
 }
@@ -197,13 +197,16 @@ Rule DbRuleRepository::rowToRule(soci::row& row) {
     rule.priority = row.get<int>(6, 0);
 
     int timeoutMs = row.get<int>(7, -1);
-    if (timeoutMs >= 0) rule.timeout = std::chrono::milliseconds(timeoutMs);
+    if (timeoutMs >= 0)
+        rule.timeout = std::chrono::milliseconds(timeoutMs);
 
     int cacheMs = row.get<int>(8, -1);
-    if (cacheMs >= 0) rule.cacheDuration = std::chrono::milliseconds(cacheMs);
+    if (cacheMs >= 0)
+        rule.cacheDuration = std::chrono::milliseconds(cacheMs);
 
     std::string dependsOn = row.get<std::string>(9, "");
-    if (!dependsOn.empty()) rule.dependsOnRuleName = dependsOn;
+    if (!dependsOn.empty())
+        rule.dependsOnRuleName = dependsOn;
 
     return rule;
 }
@@ -212,34 +215,31 @@ Rule DbRuleRepository::rowToRule(soci::row& row) {
 // DbWorkflowRepository
 // ============================================================================
 
-DbWorkflowRepository::DbWorkflowRepository(std::shared_ptr<soci::session> session)
-    : session_(std::move(session)) {
+DbWorkflowRepository::DbWorkflowRepository(std::shared_ptr<soci::session> session) : session_(std::move(session)) {
     createSchema();
 }
 
 void DbWorkflowRepository::createSchema() {
-    *session_ <<
-        "CREATE TABLE IF NOT EXISTS workflows ("
-        "  id INTEGER PRIMARY KEY,"
-        "  name TEXT,"
-        "  description TEXT,"
-        "  is_active BOOLEAN DEFAULT TRUE,"
-        "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-        "  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
-        ")";
+    *session_ << "CREATE TABLE IF NOT EXISTS workflows ("
+                 "  id INTEGER PRIMARY KEY,"
+                 "  name TEXT,"
+                 "  description TEXT,"
+                 "  is_active BOOLEAN DEFAULT TRUE,"
+                 "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+                 "  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+                 ")";
 
-    *session_ <<
-        "CREATE TABLE IF NOT EXISTS workflow_rules ("
-        "  workflow_id INTEGER REFERENCES workflows(id) ON DELETE CASCADE,"
-        "  rule_id INTEGER REFERENCES rules(id) ON DELETE CASCADE,"
-        "  rule_order INT,"
-        "  PRIMARY KEY (workflow_id, rule_id)"
-        ")";
+    *session_ << "CREATE TABLE IF NOT EXISTS workflow_rules ("
+                 "  workflow_id INTEGER REFERENCES workflows(id) ON DELETE CASCADE,"
+                 "  rule_id INTEGER REFERENCES rules(id) ON DELETE CASCADE,"
+                 "  rule_order INT,"
+                 "  PRIMARY KEY (workflow_id, rule_id)"
+                 ")";
 }
 
 void DbWorkflowRepository::save(const Workflow& workflow) {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     soci::transaction tr(*session_);
 
     int count = 0;
@@ -247,26 +247,23 @@ void DbWorkflowRepository::save(const Workflow& workflow) {
 
     if (count > 0) {
         DbBool isActive = workflow.isActive;
-        *session_ <<
-            "UPDATE workflows SET "
-            "  name = :name, description = :desc, is_active = :active, updated_at = CURRENT_TIMESTAMP "
-            "WHERE id = :id",
+        *session_ << "UPDATE workflows SET "
+                     "  name = :name, description = :desc, is_active = :active, updated_at = CURRENT_TIMESTAMP "
+                     "WHERE id = :id",
             soci::use(workflow.name), soci::use(workflow.description), soci::use(isActive), soci::use(workflow.id);
 
         *session_ << "DELETE FROM workflow_rules WHERE workflow_id = :id", soci::use(workflow.id);
     } else {
         DbBool isActive = workflow.isActive;
-        *session_ <<
-            "INSERT INTO workflows (id, name, description, is_active) "
-            "VALUES (:id, :name, :desc, :active)",
+        *session_ << "INSERT INTO workflows (id, name, description, is_active) "
+                     "VALUES (:id, :name, :desc, :active)",
             soci::use(workflow.id), soci::use(workflow.name), soci::use(workflow.description), soci::use(isActive);
     }
 
     for (size_t i = 0; i < workflow.rules.size(); ++i) {
         const auto& rule = workflow.rules[i];
-        *session_ <<
-            "INSERT INTO workflow_rules (workflow_id, rule_id, rule_order) "
-            "VALUES (:wid, :rid, :rorder)",
+        *session_ << "INSERT INTO workflow_rules (workflow_id, rule_id, rule_order) "
+                     "VALUES (:wid, :rid, :rorder)",
             soci::use(workflow.id), soci::use(rule->id), soci::use(static_cast<int>(i));
     }
 
@@ -274,14 +271,14 @@ void DbWorkflowRepository::save(const Workflow& workflow) {
 }
 
 std::optional<Workflow> DbWorkflowRepository::findById(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
     return findByIdLocked(id);
 }
 
 // Caller must already hold mutex_ (shared or exclusive).
 std::optional<Workflow> DbWorkflowRepository::findByIdLocked(int id) {
-    soci::rowset<soci::row> rs = ((*session_).prepare <<
-        "SELECT id, name, description, is_active FROM workflows WHERE id = :id", soci::use(id));
+    soci::rowset<soci::row> rs =
+        ((*session_).prepare << "SELECT id, name, description, is_active FROM workflows WHERE id = :id", soci::use(id));
 
     auto outerIt = rs.begin();
     auto outerEnd = rs.end();
@@ -295,14 +292,15 @@ std::optional<Workflow> DbWorkflowRepository::findByIdLocked(int id) {
         isActive = row.get<int>(3) != 0;
         wf.isActive = isActive;
 
-        soci::rowset<soci::row> ruleRs = ((*session_).prepare <<
-            "SELECT r.id, r.name, r.expression, r.action, r.description, r.is_active, r.priority, "
-            "       r.timeout_ms, r.cache_duration_ms, r.depends_on_rule_name "
-            "FROM rules r "
-            "JOIN workflow_rules wr ON wr.rule_id = r.id "
-            "WHERE wr.workflow_id = :wid "
-            "ORDER BY wr.rule_order",
-            soci::use(id));
+        soci::rowset<soci::row> ruleRs =
+            ((*session_).prepare
+                 << "SELECT r.id, r.name, r.expression, r.action, r.description, r.is_active, r.priority, "
+                    "       r.timeout_ms, r.cache_duration_ms, r.depends_on_rule_name "
+                    "FROM rules r "
+                    "JOIN workflow_rules wr ON wr.rule_id = r.id "
+                    "WHERE wr.workflow_id = :wid "
+                    "ORDER BY wr.rule_order",
+             soci::use(id));
 
         DbRuleRepository ruleRepo(session_);
         auto it = ruleRs.begin();
@@ -317,7 +315,7 @@ std::optional<Workflow> DbWorkflowRepository::findByIdLocked(int id) {
 }
 
 std::vector<Workflow> DbWorkflowRepository::findAll() {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
 
     std::vector<Workflow> workflows;
 
@@ -346,31 +344,31 @@ std::vector<Workflow> DbWorkflowRepository::findAll() {
 }
 
 void DbWorkflowRepository::remove(int id) {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     *session_ << "DELETE FROM workflow_rules WHERE workflow_id = :id", soci::use(id);
     *session_ << "DELETE FROM workflows WHERE id = :id", soci::use(id);
 }
 
 bool DbWorkflowRepository::exists(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
     int count = 0;
     *session_ << "SELECT COUNT(*) FROM workflows WHERE id = :id", soci::into(count), soci::use(id);
     return count > 0;
 }
 
 size_t DbWorkflowRepository::count() {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
     size_t count = 0;
     *session_ << "SELECT COUNT(*) FROM workflows", soci::into(count);
     return count;
 }
 
 void DbWorkflowRepository::clear() {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     *session_ << "DELETE FROM workflow_rules";
     *session_ << "DELETE FROM workflows";
 }
@@ -379,48 +377,47 @@ void DbWorkflowRepository::clear() {
 // DbVersionRepository (stub — requires schema alignment with RuleVersion)
 // ============================================================================
 
-DbVersionRepository::DbVersionRepository(std::shared_ptr<soci::session> session)
-    : session_(std::move(session)) {
+DbVersionRepository::DbVersionRepository(std::shared_ptr<soci::session> session) : session_(std::move(session)) {
     createSchema();
 }
 
 void DbVersionRepository::createSchema() {
-    *session_ <<
-        "CREATE TABLE IF NOT EXISTS rule_versions ("
-        "  version_id VARCHAR(255),"
-        "  rule_id INTEGER,"
-        "  expression TEXT,"
-        "  action TEXT,"
-        "  priority INT,"
-        "  is_active BOOLEAN,"
-        "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-        "  author VARCHAR(255),"
-        "  change_summary TEXT,"
-        "  parent_version_id VARCHAR(255),"
-        "  PRIMARY KEY (version_id, rule_id)"
-        ")";
+    *session_ << "CREATE TABLE IF NOT EXISTS rule_versions ("
+                 "  version_id VARCHAR(255),"
+                 "  rule_id INTEGER,"
+                 "  expression TEXT,"
+                 "  action TEXT,"
+                 "  priority INT,"
+                 "  is_active BOOLEAN,"
+                 "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+                 "  author VARCHAR(255),"
+                 "  change_summary TEXT,"
+                 "  parent_version_id VARCHAR(255),"
+                 "  PRIMARY KEY (version_id, rule_id)"
+                 ")";
 }
 
 void DbVersionRepository::saveVersion(const RuleVersion& version, int ruleId) {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     DbBool isActive = version.isActive;
-    *session_ <<
-        "INSERT INTO rule_versions (version_id, rule_id, expression, action, priority, is_active, author, change_summary, parent_version_id) "
-        "VALUES (:vid, :rid, :expr, :act, :prio, :active, :author, :summary, :parent)",
-        soci::use(version.versionId), soci::use(ruleId), soci::use(version.expression),
-        soci::use(version.action), soci::use(version.priority), soci::use(isActive),
-        soci::use(version.author), soci::use(version.changeSummary), soci::use(version.parentVersionId);
+    *session_ << "INSERT INTO rule_versions (version_id, rule_id, expression, action, priority, is_active, author, "
+                 "change_summary, parent_version_id) "
+                 "VALUES (:vid, :rid, :expr, :act, :prio, :active, :author, :summary, :parent)",
+        soci::use(version.versionId), soci::use(ruleId), soci::use(version.expression), soci::use(version.action),
+        soci::use(version.priority), soci::use(isActive), soci::use(version.author), soci::use(version.changeSummary),
+        soci::use(version.parentVersionId);
 }
 
 std::vector<RuleVersion> DbVersionRepository::findVersionsForRule(int ruleId) {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
     std::vector<RuleVersion> versions;
-    soci::rowset<soci::row> rs = ((*session_).prepare <<
-        "SELECT version_id, expression, action, priority, is_active, created_at, author, change_summary, parent_version_id "
-        "FROM rule_versions WHERE rule_id = :rid ORDER BY created_at DESC",
-        soci::use(ruleId));
+    soci::rowset<soci::row> rs =
+        ((*session_).prepare << "SELECT version_id, expression, action, priority, is_active, created_at, author, "
+                                "change_summary, parent_version_id "
+                                "FROM rule_versions WHERE rule_id = :rid ORDER BY created_at DESC",
+         soci::use(ruleId));
 
     for (auto& row : rs) {
         versions.push_back(rowToVersion(row, ruleId));
@@ -429,13 +426,14 @@ std::vector<RuleVersion> DbVersionRepository::findVersionsForRule(int ruleId) {
 }
 
 std::optional<RuleVersion> DbVersionRepository::findVersion(int ruleId, const std::string& versionId) {
-    std::shared_lock<std::shared_mutex> lock(mutex_);  // Shared lock for reading
-    
-    soci::rowset<soci::row> rs = ((*session_).prepare <<
-        "SELECT version_id, expression, action, priority, is_active, created_at, author, change_summary, parent_version_id "
-        "FROM rule_versions WHERE rule_id = :rid AND version_id = :vid",
-        soci::use(ruleId), soci::use(versionId));
-    
+    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+
+    soci::rowset<soci::row> rs =
+        ((*session_).prepare << "SELECT version_id, expression, action, priority, is_active, created_at, author, "
+                                "change_summary, parent_version_id "
+                                "FROM rule_versions WHERE rule_id = :rid AND version_id = :vid",
+         soci::use(ruleId), soci::use(versionId));
+
     auto it = rs.begin();
     auto end = rs.end();
     if (it != end) {
@@ -469,8 +467,8 @@ RuleVersion DbVersionRepository::rowToVersion(soci::row& row, int ruleId) {
 }
 
 void DbVersionRepository::removeAllVersionsForRule(int ruleId) {
-    std::unique_lock<std::shared_mutex> lock(mutex_);  // Exclusive lock for writing
-    
+    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+
     *session_ << "DELETE FROM rule_versions WHERE rule_id = :rid", soci::use(ruleId);
 }
 
@@ -478,9 +476,8 @@ void DbVersionRepository::removeAllVersionsForRule(int ruleId) {
 // DbConnectionFactory
 // ============================================================================
 
-std::shared_ptr<soci::session> DbConnectionFactory::create(
-    const std::string& backend,
-    const std::string& connectionString) {
+std::shared_ptr<soci::session> DbConnectionFactory::create(const std::string& backend,
+                                                           const std::string& connectionString) {
     // Use the statically-linked SQLite3 backend factory directly when the
     // SQLite backend is requested. This avoids relying on SOCI's dynamic
     // backend loader, which can fail to locate the plugin DLL on Windows.

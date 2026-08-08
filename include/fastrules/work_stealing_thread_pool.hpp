@@ -1,7 +1,7 @@
 /**
  * @file work_stealing_thread_pool.hpp
  * @brief Work-stealing thread pool implementation
- * 
+ *
  * Thread pool that uses work-stealing queues to improve load balancing.
  * Each thread has its own local queue, and when idle, threads steal work
  * from other threads' queues.
@@ -12,47 +12,47 @@
 #include "fastrules/simple_work_stealing_queue.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <future>
 #include <memory>
+#include <random>
+#include <stdexcept>
 #include <thread>
 #include <vector>
-#include <random>
-#include <chrono>
-#include <stdexcept>
 
 namespace fastrules {
 
 /**
  * @brief Work-stealing thread pool
- * 
+ *
  * Implements a thread pool with work-stealing capabilities:
  * - Each thread has a local task queue
  * - When a thread is idle, it tries to steal work from other threads
  * - Global queue for tasks submitted from outside
  */
 class WorkStealingThreadPool {
-private:
+  private:
     std::vector<std::thread> workers_;
     std::vector<std::unique_ptr<SimpleWorkStealingQueue<std::function<void()>>>> localQueues_;
     std::atomic<bool> stop_;
-    
-public:
+
+  public:
     /**
      * @brief Construct work-stealing thread pool
-     * 
+     *
      * @param numThreads Number of worker threads
      */
     explicit WorkStealingThreadPool(size_t numThreads);
-    
+
     /**
      * @brief Destructor - shuts down thread pool
      */
     ~WorkStealingThreadPool();
-    
+
     /**
      * @brief Enqueue task for execution
-     * 
+     *
      * @tparam Func Function type
      * @tparam Args Argument types
      * @param func Function to execute
@@ -71,8 +71,7 @@ public:
         }
 
         auto task = std::make_shared<std::packaged_task<return_type()>>(
-            std::bind(std::forward<Func>(func), std::forward<Args>(args)...)
-        );
+            std::bind(std::forward<Func>(func), std::forward<Args>(args)...));
 
         std::future<return_type> result = task->get_future();
 
@@ -84,14 +83,14 @@ public:
 
         size_t queueIndex = dist(rng);
         localQueues_[queueIndex]->push([task]() { (*task)(); });
-        
+
         return result;
     }
 
-private:
+  private:
     /**
      * @brief Worker thread loop
-     * 
+     *
      * @param workerIndex Index of this worker thread
      */
     void workerLoop(size_t workerIndex);

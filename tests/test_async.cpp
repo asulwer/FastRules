@@ -17,17 +17,17 @@
 
 #include <doctest/doctest.h>
 
-#include "test_helpers.hpp"
 #include "fastrules/async_workflow.hpp"
 #include "fastrules/lua_engine.hpp"
 #include "fastrules/rule.hpp"
-#include "fastrules/workflow.hpp"
 #include "fastrules/rule_context.hpp"
+#include "fastrules/workflow.hpp"
+#include "test_helpers.hpp"
 
 #include <chrono>
-#include <thread>
 #include <future>
 #include <lauxlib.h>
+#include <thread>
 
 using namespace fastrules;
 
@@ -143,9 +143,12 @@ TEST_CASE("Parallel workflow execution") {
         // Find results by rule ID
         bool foundRule1 = false, foundRule2 = false, foundRule3 = false;
         for (const auto& result : results) {
-            if (result.ruleName == "independent-rule-1") foundRule1 = result.isSuccess();
-            if (result.ruleName == "independent-rule-2") foundRule2 = result.isSuccess();
-            if (result.ruleName == "dependent-rule-requires-rule1") foundRule3 = result.isSuccess();
+            if (result.ruleName == "independent-rule-1")
+                foundRule1 = result.isSuccess();
+            if (result.ruleName == "independent-rule-2")
+                foundRule2 = result.isSuccess();
+            if (result.ruleName == "dependent-rule-requires-rule1")
+                foundRule3 = result.isSuccess();
         }
         REQUIRE(foundRule1);
         REQUIRE(foundRule2);
@@ -274,12 +277,14 @@ TEST_CASE("Performance: parallel vs sequential") {
         auto start = std::chrono::steady_clock::now();
         auto seqResults = workflow.execute(engine, {});
         auto seqEnd = std::chrono::steady_clock::now();
-        auto seqDuration [[maybe_unused]] = std::chrono::duration_cast<std::chrono::milliseconds>(seqEnd - start).count();
+        auto seqDuration [[maybe_unused]] =
+            std::chrono::duration_cast<std::chrono::milliseconds>(seqEnd - start).count();
 
         start = std::chrono::steady_clock::now();
         auto parResults = workflow.executeParallel(engine, {});
         auto parEnd = std::chrono::steady_clock::now();
-        auto parDuration [[maybe_unused]] = std::chrono::duration_cast<std::chrono::milliseconds>(parEnd - start).count();
+        auto parDuration [[maybe_unused]] =
+            std::chrono::duration_cast<std::chrono::milliseconds>(parEnd - start).count();
 
         REQUIRE(seqResults.size() == parResults.size());
 
@@ -453,7 +458,7 @@ TEST_CASE("Workflow executeAdaptive") {
 
         // Execute multiple times to trigger learning
         std::vector<RuleParameter> params;
-        for (int i = 0; i < 110; ++i) {  // > 100 to trigger sampling
+        for (int i = 0; i < 110; ++i) { // > 100 to trigger sampling
             auto results = workflow.executeAdaptive(engine, params);
             REQUIRE(results.size() == 10);
         }

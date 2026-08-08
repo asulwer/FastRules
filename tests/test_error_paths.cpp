@@ -1,7 +1,7 @@
 /**
  * @file test_error_paths.cpp
  * @brief Error handling and failure mode tests
- * 
+ *
  * Tests cover:
  * - Timeout handling for long-running expressions
  * - Rate limit exceeded scenarios
@@ -12,10 +12,10 @@
  * - Dependency on non-existent rules
  * - Parameter type mismatches
  * - Exception handling
- * 
+ *
  * These tests verify the engine properly handles
  * error conditions and provides meaningful exceptions.
- * 
+ *
  * Test Framework: doctest
  */
 
@@ -25,8 +25,8 @@
 #ifdef FASTRULES_USE_SOL2
 #include <sol/sol.hpp>
 #endif
-#include <thread>
 #include <chrono>
+#include <thread>
 
 using namespace fastrules;
 
@@ -219,9 +219,18 @@ TEST_CASE("Circular dependency A -> B -> A detected") {
 }
 
 TEST_CASE("Circular dependency A -> B -> C -> A detected") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule3";
-    Rule b; b.id = 1; b.name = "rule1"; b.dependsOnRuleName = "rule5";
-    Rule c; c.id = 1; c.name = "rule1"; c.dependsOnRuleName = "rule4";
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule3";
+    Rule b;
+    b.id = 1;
+    b.name = "rule1";
+    b.dependsOnRuleName = "rule5";
+    Rule c;
+    c.id = 1;
+    c.name = "rule1";
+    c.dependsOnRuleName = "rule4";
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b, c};
 
@@ -239,8 +248,13 @@ TEST_CASE("Self-dependency detected") {
 }
 
 TEST_CASE("No circular dependency passes validation") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule2";
-    Rule b; b.id = 2; b.name = "rule2"; // No dependency
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule2";
+    Rule b;
+    b.id = 2;
+    b.name = "rule2"; // No dependency
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b};
 
@@ -249,13 +263,15 @@ TEST_CASE("No circular dependency passes validation") {
 }
 
 TEST_CASE("Circular dependency via child rules detected") {
-    Rule parent; parent.id = 1; parent.name = "rule1";
-    
+    Rule parent;
+    parent.id = 1;
+    parent.name = "rule1";
+
     auto child = std::make_shared<Rule>();
     child->id = 2;
     child->name = "rule2";
     child->dependsOnRuleName = "rule1"; // Child depends on parent
-    
+
     parent.childRules.push_back(child);
 
     std::vector<std::reference_wrapper<const Rule>> all = {parent, *child};
@@ -264,10 +280,21 @@ TEST_CASE("Circular dependency via child rules detected") {
 }
 
 TEST_CASE("Diamond dependency passes validation") {
-    Rule top;    top.id = 1; top.name = "rule1";
-    Rule left;   left.id = 2; left.name = "rule2"; left.dependsOnRuleName = "rule1";
-    Rule right;  right.id = 3; right.name = "rule3"; right.dependsOnRuleName = "rule1";
-    Rule bottom; bottom.id = 4; bottom.name = "rule4"; bottom.dependsOnRuleName = "rule2";
+    Rule top;
+    top.id = 1;
+    top.name = "rule1";
+    Rule left;
+    left.id = 2;
+    left.name = "rule2";
+    left.dependsOnRuleName = "rule1";
+    Rule right;
+    right.id = 3;
+    right.name = "rule3";
+    right.dependsOnRuleName = "rule1";
+    Rule bottom;
+    bottom.id = 4;
+    bottom.name = "rule4";
+    bottom.dependsOnRuleName = "rule2";
 
     std::vector<std::reference_wrapper<const Rule>> all = {top, left, right, bottom};
 
@@ -275,8 +302,10 @@ TEST_CASE("Diamond dependency passes validation") {
 }
 
 TEST_CASE("Validation detects empty rule ID") {
-    Rule a; a.id = 0;
-    Rule b; b.id = 1;
+    Rule a;
+    a.id = 0;
+    Rule b;
+    b.id = 1;
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b};
 
@@ -284,8 +313,10 @@ TEST_CASE("Validation detects empty rule ID") {
 }
 
 TEST_CASE("Validation detects duplicate rule IDs") {
-    Rule a; a.id = 1;
-    Rule b; b.id = 1;
+    Rule a;
+    a.id = 1;
+    Rule b;
+    b.id = 1;
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b};
 
@@ -538,8 +569,14 @@ TEST_CASE("hasCircularDependency detects self-dependency") {
 }
 
 TEST_CASE("hasCircularDependency detects A -> B -> A") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule2";
-    Rule b; b.id = 2; b.name = "rule2"; b.dependsOnRuleName = "rule1";
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule2";
+    Rule b;
+    b.id = 2;
+    b.name = "rule2";
+    b.dependsOnRuleName = "rule1";
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b};
 
@@ -548,9 +585,18 @@ TEST_CASE("hasCircularDependency detects A -> B -> A") {
 }
 
 TEST_CASE("hasCircularDependency detects A -> B -> C -> A") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule2";
-    Rule b; b.id = 2; b.name = "rule2"; b.dependsOnRuleName = "rule3";
-    Rule c; c.id = 3; c.name = "rule3"; c.dependsOnRuleName = "rule1";
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule2";
+    Rule b;
+    b.id = 2;
+    b.name = "rule2";
+    b.dependsOnRuleName = "rule3";
+    Rule c;
+    c.id = 3;
+    c.name = "rule3";
+    c.dependsOnRuleName = "rule1";
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b, c};
 
@@ -560,10 +606,21 @@ TEST_CASE("hasCircularDependency detects A -> B -> C -> A") {
 }
 
 TEST_CASE("hasCircularDependency returns false for long chain without cycle") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule2";
-    Rule b; b.id = 2; b.name = "rule2"; b.dependsOnRuleName = "rule3";
-    Rule c; c.id = 3; c.name = "rule3"; c.dependsOnRuleName = "rule4";
-    Rule d; d.id = 4; d.name = "rule4"; // No dependency
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule2";
+    Rule b;
+    b.id = 2;
+    b.name = "rule2";
+    b.dependsOnRuleName = "rule3";
+    Rule c;
+    c.id = 3;
+    c.name = "rule3";
+    c.dependsOnRuleName = "rule4";
+    Rule d;
+    d.id = 4;
+    d.name = "rule4"; // No dependency
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b, c, d};
 
@@ -574,7 +631,9 @@ TEST_CASE("hasCircularDependency returns false for long chain without cycle") {
 }
 
 TEST_CASE("hasCircularDependency returns false for no dependency") {
-    Rule a; a.id = 1; a.name = "rule1"; // No dependency
+    Rule a;
+    a.id = 1;
+    a.name = "rule1"; // No dependency
 
     std::vector<std::reference_wrapper<const Rule>> all = {a};
 
@@ -582,7 +641,10 @@ TEST_CASE("hasCircularDependency returns false for no dependency") {
 }
 
 TEST_CASE("hasCircularDependency handles missing dependency") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule3"; // B not in allRules
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule3"; // B not in allRules
 
     std::vector<std::reference_wrapper<const Rule>> all = {a};
 
@@ -595,7 +657,8 @@ TEST_CASE("hasCircularDependency handles missing dependency") {
 // ============================================================================
 
 TEST_CASE("getDependencyChain returns just ID for no dependency") {
-    Rule a; a.id = 1;
+    Rule a;
+    a.id = 1;
 
     std::vector<std::reference_wrapper<const Rule>> all = {a};
 
@@ -607,8 +670,13 @@ TEST_CASE("getDependencyChain returns just ID for no dependency") {
 }
 
 TEST_CASE("getDependencyChain returns chain for single dependency") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule2";
-    Rule b; b.id = 2; b.name = "rule2"; // No dependency
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule2";
+    Rule b;
+    b.id = 2;
+    b.name = "rule2"; // No dependency
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b};
 
@@ -621,10 +689,21 @@ TEST_CASE("getDependencyChain returns chain for single dependency") {
 }
 
 TEST_CASE("getDependencyChain returns full chain for long chain") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule2";
-    Rule b; b.id = 2; b.name = "rule2"; b.dependsOnRuleName = "rule3";
-    Rule c; c.id = 3; c.name = "rule3"; c.dependsOnRuleName = "rule4";
-    Rule d; d.id = 4; d.name = "rule4"; // No dependency
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule2";
+    Rule b;
+    b.id = 2;
+    b.name = "rule2";
+    b.dependsOnRuleName = "rule3";
+    Rule c;
+    c.id = 3;
+    c.name = "rule3";
+    c.dependsOnRuleName = "rule4";
+    Rule d;
+    d.id = 4;
+    d.name = "rule4"; // No dependency
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b, c, d};
 
@@ -639,7 +718,10 @@ TEST_CASE("getDependencyChain returns full chain for long chain") {
 }
 
 TEST_CASE("getDependencyChain handles self-dependency cycle") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule1";
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule1";
 
     std::vector<std::reference_wrapper<const Rule>> all = {a};
 
@@ -654,8 +736,14 @@ TEST_CASE("getDependencyChain handles self-dependency cycle") {
 }
 
 TEST_CASE("getDependencyChain handles A -> B -> A cycle") {
-    Rule a; a.id = 1; a.name = "rule1"; a.dependsOnRuleName = "rule2";
-    Rule b; b.id = 2; b.name = "rule2"; b.dependsOnRuleName = "rule1";
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
+    a.dependsOnRuleName = "rule2";
+    Rule b;
+    b.id = 2;
+    b.name = "rule2";
+    b.dependsOnRuleName = "rule1";
 
     std::vector<std::reference_wrapper<const Rule>> all = {a, b};
 
@@ -685,31 +773,37 @@ TEST_CASE("Builder dependsOn without validation allows cycle") {
 }
 
 TEST_CASE("Builder dependsOn with validation throws on self-dependency") {
-    Rule a; a.id = 1; a.name = "rule1";
+    Rule a;
+    a.id = 1;
+    a.name = "rule1";
     std::vector<std::reference_wrapper<const Rule>> all = {a};
 
     // Building "A" that depends on "A" should throw when validation is enabled
-    REQUIRE_THROWS_AS(
-        Rule::Builder(1).dependsOn("rule1", all),
-        RuleValidationException
-    );
+    REQUIRE_THROWS_AS(Rule::Builder(1).dependsOn("rule1", all), RuleValidationException);
 }
 
 TEST_CASE("Builder dependsOn with validation throws on A -> B -> A") {
-    Rule b; b.id = 1; b.name = "rule1"; b.dependsOnRuleName = "rule4";
-    Rule a; a.id = 4; a.name = "rule4"; // The rule we're building
+    Rule b;
+    b.id = 1;
+    b.name = "rule1";
+    b.dependsOnRuleName = "rule4";
+    Rule a;
+    a.id = 4;
+    a.name = "rule4"; // The rule we're building
     std::vector<std::reference_wrapper<const Rule>> all = {b, a};
 
     // Building "A" (id=4) that depends on "B" (rule1) should throw because B already depends on A (rule4)
-    REQUIRE_THROWS_AS(
-        Rule::Builder(4).dependsOn("rule1", all),
-        RuleValidationException
-    );
+    REQUIRE_THROWS_AS(Rule::Builder(4).dependsOn("rule1", all), RuleValidationException);
 }
 
 TEST_CASE("Builder dependsOn with validation passes for valid chain") {
-    Rule b; b.id = 1; b.name = "rule1"; b.dependsOnRuleName = "rule5";
-    Rule c; c.id = 2; c.name = "rule2"; // No dependency
+    Rule b;
+    b.id = 1;
+    b.name = "rule1";
+    b.dependsOnRuleName = "rule5";
+    Rule c;
+    c.id = 2;
+    c.name = "rule2"; // No dependency
     std::vector<std::reference_wrapper<const Rule>> all = {b, c};
 
     // Building "A" that depends on "B" should succeed (A -> B -> C, no cycle)
@@ -718,10 +812,21 @@ TEST_CASE("Builder dependsOn with validation passes for valid chain") {
 }
 
 TEST_CASE("Builder dependsOn with validation passes for long chain") {
-    Rule b; b.id = 1; b.name = "rule1"; b.dependsOnRuleName = "rule5";
-    Rule c; c.id = 2; c.name = "rule2"; b.dependsOnRuleName = "rule10";
-    Rule d; d.id = 3; d.name = "rule3"; b.dependsOnRuleName = "rule11";
-    Rule e; e.id = 4; e.name = "rule4"; // No dependency
+    Rule b;
+    b.id = 1;
+    b.name = "rule1";
+    b.dependsOnRuleName = "rule5";
+    Rule c;
+    c.id = 2;
+    c.name = "rule2";
+    b.dependsOnRuleName = "rule10";
+    Rule d;
+    d.id = 3;
+    d.name = "rule3";
+    b.dependsOnRuleName = "rule11";
+    Rule e;
+    e.id = 4;
+    e.name = "rule4"; // No dependency
     std::vector<std::reference_wrapper<const Rule>> all = {b, c, d, e};
 
     // Building "A" that depends on "B" should succeed (A -> B -> C -> D -> E, no cycle)

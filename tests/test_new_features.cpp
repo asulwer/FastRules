@@ -1,15 +1,15 @@
 /**
  * @file test_new_features.cpp
  * @brief New feature tests
- * 
+ *
  * Tests cover:
  * - Streaming execution (generator-based results)
  * - Result streaming with coroutines
  * - New API features
- * 
+ *
  * These tests verify newer features of the library
  * that may not be in the core test suite yet.
- * 
+ *
  * Test Framework: doctest
  */
 
@@ -23,24 +23,24 @@ TEST_CASE("Streaming execution basic") {
     Workflow workflow;
     workflow.name = "Streaming execution basic";
     workflow.id = 1;
-    
+
     auto rule1 = std::make_shared<Rule>();
     rule1->id = 1;
     rule1->name = "rule1";
     rule1->expression = "true";
-    
+
     auto rule2 = std::make_shared<Rule>();
     rule2->id = 2;
     rule2->name = "rule2";
     rule2->expression = "false";
-    
+
     workflow.rules.push_back(rule1);
     workflow.rules.push_back(rule2);
-    
+
     std::vector<RuleParameter> params;
     auto results = workflow.execute(engine, params);
     REQUIRE(results.size() == 2);
-    
+
     std::vector<RuleResult> streamed;
     for (auto result : workflow.executeStreaming(engine, params)) {
         streamed.push_back(result);
