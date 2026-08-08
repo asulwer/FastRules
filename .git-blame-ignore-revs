@@ -1,0 +1,5 @@
+# Revisions to ignore in git blame - mechanical reformats, no behavioural change.
+# Enable locally with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: normalise formatting with pinned clang-format 18.1.8
+d1511c002ed268d57df9df0ad85dc6b7e2f34106
