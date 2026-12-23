@@ -81,6 +81,8 @@ jobs:
           # spdlog and doctest are both required to configure with tests on.
           sudo apt install -y clang ninja-build liblua5.4-dev libspdlog-dev doctest-dev
 
+      # FMT_CONSTEVAL= turns off fmt's compile-time format check. Clang 21 rejects
+      # the one in Ubuntu's fmt 10.1.1, so nothing using spdlog would compile.
       - name: Configure with TSan
         run: |
           cmake -B build -S . \
@@ -90,7 +92,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DFASTRULES_BUILD_TESTS=ON \
             -DFASTRULES_BUILD_EXTENSIONS=OFF \
-            -DCMAKE_CXX_FLAGS="-fsanitize=thread -g -O2" \
+            -DCMAKE_CXX_FLAGS="-DFMT_CONSTEVAL= -fsanitize=thread -g -O2" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
 
       - name: Build
@@ -116,6 +118,8 @@ jobs:
           # spdlog and doctest are both required to configure with tests on.
           sudo apt install -y clang ninja-build liblua5.4-dev libspdlog-dev doctest-dev
 
+      # FMT_CONSTEVAL= turns off fmt's compile-time format check. Clang 21 rejects
+      # the one in Ubuntu's fmt 10.1.1, so nothing using spdlog would compile.
       - name: Configure with ASan
         run: |
           cmake -B build -S . \
@@ -125,7 +129,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Debug \
             -DFASTRULES_BUILD_TESTS=ON \
             -DFASTRULES_BUILD_EXTENSIONS=OFF \
-            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -g -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-DFMT_CONSTEVAL= -fsanitize=address,undefined -g -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
       - name: Build
