@@ -812,7 +812,7 @@ std::unique_ptr<LuaValue> LuaBridge3Backend::makeBool(bool value) {
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makeInt(int value) {
+std::unique_ptr<LuaValue> LuaBridge3Backend::makeInt(std::int64_t value) {
     lua_pushinteger(pImpl_->L, static_cast<lua_Integer>(value));
     auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);

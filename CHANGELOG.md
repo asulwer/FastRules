@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the database keeps a version's own time instead of the time of saving (#20).
 - **Timeouts are counted and reported as timeouts** instead of ordinary failures
   (#22).
+- **`long`, `long long`, unsigned integers and `float` no longer become `nil`** when
+  passed to `LuaEngine::setGlobal` or to a coroutine. `LuaBackend::makeInt` now takes
+  a 64-bit integer.
 - Registered objects are removed from Lua after an expression or action fails, too.
 - Importing version histories keeps each version's `priority`.
 - The documentation no longer uses field names that do not exist (#19).

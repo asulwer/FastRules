@@ -25,6 +25,7 @@
 #pragma once
 
 #include <any>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -337,7 +338,7 @@ class LuaBackend {
 
     [[nodiscard]] virtual std::unique_ptr<LuaValue> makeNil() = 0;
     [[nodiscard]] virtual std::unique_ptr<LuaValue> makeBool(bool value) = 0;
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeInt(int value) = 0;
+    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeInt(std::int64_t value) = 0;
     [[nodiscard]] virtual std::unique_ptr<LuaValue> makeDouble(double value) = 0;
     [[nodiscard]] virtual std::unique_ptr<LuaValue> makeString(const std::string& value) = 0;
     [[nodiscard]] virtual std::unique_ptr<LuaValue> makeString(const char* value) = 0;

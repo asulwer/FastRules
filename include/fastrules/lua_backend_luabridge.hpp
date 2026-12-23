@@ -77,7 +77,7 @@ class LuaBridge3Backend : public LuaBackend {
     // ── Value creation helpers ──────────────────────────────────────────────
     [[nodiscard]] std::unique_ptr<LuaValue> makeNil() override;
     [[nodiscard]] std::unique_ptr<LuaValue> makeBool(bool value) override;
-    [[nodiscard]] std::unique_ptr<LuaValue> makeInt(int value) override;
+    [[nodiscard]] std::unique_ptr<LuaValue> makeInt(std::int64_t value) override;
     [[nodiscard]] std::unique_ptr<LuaValue> makeDouble(double value) override;
     [[nodiscard]] std::unique_ptr<LuaValue> makeString(const std::string& value) override;
     [[nodiscard]] std::unique_ptr<LuaValue> makeString(const char* value) override;

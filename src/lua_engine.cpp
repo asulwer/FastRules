@@ -231,7 +231,9 @@ std::vector<std::string> extractParameterNames(const std::string& expression) {
     return names;
 }
 
-// Helper: convert std::any to LuaValue via backend
+// Helper: convert std::any to LuaValue via backend. Must accept the same types
+// as pushAny() in lua_backend_luabridge.cpp, which converts rule parameters;
+// otherwise a value works in a rule but is nil in a coroutine or global.
 std::unique_ptr<LuaValue> anyToLuaValue(LuaBackend& backend, const std::any& value) {
     if (!value.has_value()) {
         return backend.makeNil();
@@ -241,8 +243,20 @@ std::unique_ptr<LuaValue> anyToLuaValue(LuaBackend& backend, const std::any& val
             return backend.makeBool(std::any_cast<bool>(value));
         } else if (value.type() == typeid(int)) {
             return backend.makeInt(std::any_cast<int>(value));
+        } else if (value.type() == typeid(unsigned int)) {
+            return backend.makeInt(std::any_cast<unsigned int>(value));
+        } else if (value.type() == typeid(long)) {
+            return backend.makeInt(std::any_cast<long>(value));
+        } else if (value.type() == typeid(unsigned long)) {
+            return backend.makeInt(static_cast<std::int64_t>(std::any_cast<unsigned long>(value)));
+        } else if (value.type() == typeid(long long)) {
+            return backend.makeInt(std::any_cast<long long>(value));
+        } else if (value.type() == typeid(unsigned long long)) {
+            return backend.makeInt(static_cast<std::int64_t>(std::any_cast<unsigned long long>(value)));
         } else if (value.type() == typeid(double)) {
             return backend.makeDouble(std::any_cast<double>(value));
+        } else if (value.type() == typeid(float)) {
+            return backend.makeDouble(static_cast<double>(std::any_cast<float>(value)));
         } else if (value.type() == typeid(std::string)) {
             return backend.makeString(std::any_cast<std::string>(value));
         } else if (value.type() == typeid(const char*)) {
@@ -264,6 +278,7 @@ std::unique_ptr<LuaValue> anyToLuaValue(LuaBackend& backend, const std::any& val
     }
     // If we get here, we don't know how to convert the type
     // This is not an error -- just means we don't have a binding for it
+    fastrules::logger()->debug("No Lua conversion for C++ type {}; using nil", value.type().name());
     return backend.makeNil();
 }
 
