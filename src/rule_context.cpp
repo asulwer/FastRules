@@ -49,11 +49,12 @@ RuleContext::RuleContext(const RuleContext& other) {
 
 RuleContext& RuleContext::operator=(const RuleContext& other) {
     if (this != &other) {
-        // Lock both contexts to prevent deadlock
-        // We need to be careful about locking order to avoid deadlock
-        // For simplicity, we'll lock the other context first
-        std::shared_lock otherLock(other.mutex_);
-        std::unique_lock thisLock(mutex_);
+        // std::lock uses a deadlock-avoiding algorithm; taking the two mutexes
+        // in a fixed source order would deadlock if two threads ran `a = b` and
+        // `b = a` concurrently.
+        std::shared_lock otherLock(other.mutex_, std::defer_lock);
+        std::unique_lock thisLock(mutex_, std::defer_lock);
+        std::lock(otherLock, thisLock);
 
         results_ = other.results_;
         variables_ = other.variables_;

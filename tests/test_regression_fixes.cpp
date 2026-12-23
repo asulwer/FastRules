@@ -12,10 +12,15 @@
 #include <fastrules.hpp>
 #include <fastrules/async_workflow.hpp>
 #include <fastrules/expression_validator.hpp>
+#include <fastrules/fastrules.h>
 #include <fastrules/memory_pool.hpp>
 #include <fastrules/rule_versioning.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <memory>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -346,4 +351,153 @@ TEST_CASE("executeParallel completes when rules outnumber pooled engines") {
     for (const auto& r : results) {
         CHECK(r.isSuccess());
     }
+}
+
+// ============================================================================
+// AsyncWorkflowTask::get() reports failures
+//
+// Defect: the coroutine starts eagerly, so it is already done when get() runs,
+// and that branch returned the results without looking at the exception. A
+// failed coExecuteWorkflow looked like a success with no results.
+// ============================================================================
+
+TEST_CASE("AsyncWorkflowTask::get rethrows the workflow's exception") {
+    LuaEngine engine;
+    Workflow wf;
+    wf.id = 1;
+    wf.rules.push_back(Rule::Builder(1).withName("r1").withExpression("x > 0").dependsOn("missing").build());
+
+    std::vector<RuleParameter> params;
+    params.emplace_back("x", 5);
+
+    auto task = coExecuteWorkflow(std::move(wf), engine, params, 2);
+    CHECK_THROWS_AS((void)task.get(), RuleValidationException);
+}
+
+TEST_CASE("AsyncWorkflowTask::get on a task without a coroutine returns no results") {
+    AsyncWorkflowTask empty;
+    CHECK(empty.get().empty());
+
+    LuaEngine engine;
+    Workflow wf;
+    wf.id = 1;
+    wf.rules.push_back(Rule::Builder(1).withName("r1").withExpression("true").build());
+
+    auto task = coExecuteWorkflow(std::move(wf), engine, {}, 2);
+    auto moved = std::move(task);
+    CHECK(task.get().empty()); // NOLINT(bugprone-use-after-move): the point of the test
+    CHECK(moved.get().size() == 1);
+}
+
+// The single-rule counterpart was already correct; keep it that way.
+TEST_CASE("AsyncRulePromise::get rethrows a captured exception") {
+    auto failing = [](bool fail) -> AsyncRulePromise {
+        if (fail) {
+            throw RuleException("boom");
+        }
+        co_return AsyncRuleResult{};
+    };
+    auto task = failing(true);
+    CHECK_THROWS_AS((void)task.get(), RuleException);
+    CHECK_NOTHROW((void)AsyncRulePromise{}.get());
+}
+
+// ============================================================================
+// C API integer parameters outside the range of int
+//
+// Defect: the parsed long was cast to int unchecked, and strtol's overflow
+// result was taken at face value, so large integers silently changed value.
+// ============================================================================
+
+namespace {
+
+// Runs one rule through the C API and reports whether its expression held.
+bool cApiHolds(const char* expression, const char* params) {
+    fastrules_engine_t engine = fastrules_engine_create();
+    REQUIRE(engine != nullptr);
+    fastrules_workflow_t workflow = fastrules_workflow_create(engine, 1, "range");
+    REQUIRE(workflow != nullptr);
+    REQUIRE(fastrules_workflow_add_rule(engine, workflow, 1, "r", expression, nullptr, nullptr, true) == FASTRULES_OK);
+    REQUIRE(fastrules_workflow_compile(engine, workflow) == FASTRULES_OK);
+
+    char* results = nullptr;
+    REQUIRE(fastrules_workflow_execute(engine, workflow, params, &results) == FASTRULES_OK);
+    REQUIRE(results != nullptr);
+    const std::string text(results);
+    fastrules_free(results);
+    fastrules_workflow_destroy(workflow);
+    fastrules_engine_destroy(engine);
+
+    REQUIRE(text.starts_with("1:r:"));
+    return text.starts_with("1:r:1");
+}
+
+} // namespace
+
+TEST_CASE("C API integer parameters keep their value") {
+    // The limits of int, and one past them.
+    CHECK(cApiHolds("x == 2147483647", "x=2147483647"));
+    CHECK(cApiHolds("x == -2147483647 - 1", "x=-2147483648"));
+    CHECK(cApiHolds("x == 2147483648", "x=2147483648"));
+    CHECK(cApiHolds("x == -2147483649", "x=-2147483649"));
+
+    // Would wrap to 0 and 1 where long is 64 bits wide.
+    CHECK(cApiHolds("x == 4294967296", "x=4294967296"));
+    CHECK(cApiHolds("x == 4294967297", "x=4294967297"));
+
+    // A double cannot hold these exactly.
+    CHECK(cApiHolds("x == 9007199254740993", "x=9007199254740993"));
+    CHECK(cApiHolds("x == 9223372036854775807", "x=9223372036854775807"));
+
+    // Too large for any integer type: approximated as a double.
+    CHECK(cApiHolds("x == 1e20", "x=100000000000000000000"));
+    CHECK(cApiHolds("x == -1e20", "x=-100000000000000000000"));
+}
+
+// ============================================================================
+// RuleContext copy assignment does not deadlock
+//
+// Defect: operator= locked the source and then the target, so `a = b` and
+// `b = a` on two threads could each hold the lock the other was waiting for.
+// ============================================================================
+
+TEST_CASE("RuleContext can be assigned in both directions concurrently") {
+    // Shared ownership: if the threads do deadlock they can only be abandoned,
+    // and must not be left pointing at this stack frame.
+    struct State {
+        RuleContext a;
+        RuleContext b;
+        std::atomic<int> ready{0};
+        std::atomic<int> finished{0};
+    };
+    auto state = std::make_shared<State>();
+    state->a.setVariable("v", 1);
+    state->b.setVariable("v", 2);
+
+    auto assignRepeatedly = [state](RuleContext& to, const RuleContext& from) {
+        ++state->ready;
+        while (state->ready < 2) {
+            std::this_thread::yield();
+        }
+        for (int i = 0; i < 20000; ++i) {
+            to = from;
+        }
+        ++state->finished;
+    };
+    std::thread first([=] { assignRepeatedly(state->a, state->b); });
+    std::thread second([=] { assignRepeatedly(state->b, state->a); });
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (state->finished < 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (state->finished < 2) {
+        first.detach();
+        second.detach();
+        FAIL("deadlock: the assignments did not finish");
+    }
+    first.join();
+    second.join();
+    CHECK(state->a.getVariable("v").has_value());
+    CHECK(state->b.getVariable("v").has_value());
 }

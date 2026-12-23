@@ -113,10 +113,14 @@ class AsyncWorkflowTask {
         return *this;
     }
 
+    /// @brief Retrieve the workflow's results, rethrowing any captured exception
+    /// @return The results; empty for a default-constructed or moved-from task
     [[nodiscard]] std::vector<RuleResult> get() {
-        if (handle_.done())
-            return handle_.promise().results;
-        handle_.resume();
+        if (!handle_)
+            return {};
+        // The coroutine starts eagerly, so it is normally done already.
+        if (!handle_.done())
+            handle_.resume();
         if (handle_.promise().exception)
             std::rethrow_exception(handle_.promise().exception);
         return handle_.promise().results;

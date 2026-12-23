@@ -53,6 +53,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matches literally instead of as a Lua pattern (#15).
 - **`JsonLoader` and `XmlLoader` save rule names.** Without them, a saved workflow
   with dependencies could not run after loading (#17).
+- **A failed `coExecuteWorkflow` no longer looks like a success.**
+  `AsyncWorkflowTask::get()` returned empty results instead of rethrowing the
+  exception. It also no longer crashes on a default-constructed or moved-from
+  task, and returns no results instead.
+- **Large integers passed through the C API keep their value.** Integers an `int`
+  cannot hold were silently changed. They are now passed as `long long`, or as
+  `double` if they do not fit that either.
+- **Assigning two `RuleContext` objects to each other from different threads no
+  longer deadlocks.**
 - **Compiled Lua references are now tracked per engine.** `Rule` kept a single
   `compiledExpressionRef` shared across every engine, while the "already
   compiled?" guard checked a map that was never populated. Compiling a second

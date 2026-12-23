@@ -8,12 +8,16 @@
 #include <fastrules.hpp>
 #include <fastrules/fastrules.h>
 
+#include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace fastrules;
@@ -37,8 +41,21 @@ static void set_error(FastRulesEngine* engine, const char* msg) {
         engine->last_error = msg ? msg : "Unknown error";
     }
 }
+
+// Parses text that is entirely an integer within the range of long long.
+static std::optional<long long> parse_long_long(const std::string& text) {
+    char* end = nullptr;
+    errno = 0;
+    const long long value = strtoll(text.c_str(), &end, 10);
+    if (*end != '\0' || errno == ERANGE) {
+        return std::nullopt;
+    }
+    return value;
+}
+
 // Simple parameter parser: "key=value;key2=value2"
-// Supports: int, double, bool, string
+// Supports: int, double, bool, string. Integers an int cannot hold are passed
+// as long long, or as double if they do not fit that either.
 static std::vector<RuleParameter> parse_params(const char* params_str) {
     std::vector<RuleParameter> params;
 
@@ -88,11 +105,14 @@ static std::vector<RuleParameter> parse_params(const char* params_str) {
             // like a successful parse.
             params.emplace_back(key, std::string());
         } else {
+            errno = 0; // strtol reports overflow only through errno
             // Try integer
             char* endptr = nullptr;
             long ival = strtol(value_str.c_str(), &endptr, 10);
-            if (*endptr == '\0') {
+            if (*endptr == '\0' && errno != ERANGE && std::in_range<int>(ival)) {
                 params.emplace_back(key, static_cast<int>(ival));
+            } else if (const auto wide = parse_long_long(value_str)) {
+                params.emplace_back(key, *wide);
             } else {
                 // Try double
                 double dval = strtod(value_str.c_str(), &endptr);
