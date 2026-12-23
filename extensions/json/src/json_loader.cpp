@@ -136,6 +136,7 @@ nlohmann::json JsonLoader::serializeRuleAtDepth(const Rule& rule, int depth) {
     }
     nlohmann::json j;
     j["id"] = rule.id;
+    j["name"] = rule.name; // dependencies refer to rules by name
     j["description"] = rule.description;
     j["isActive"] = rule.isActive;
     j["priority"] = rule.priority;

@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **`dependsOnRuleName` now works on child rules.** A child can depend on a
+  sibling or on a top-level rule, and its parent runs after every top-level rule
+  its children need. If the dependency fails, the child is skipped and the parent
+  fails. A child dependency that does not exist or is circular, previously
+  ignored, now fails validation with `RuleValidationException` (#14).
+- **`Workflow::isActive` is now respected.** An inactive workflow returns no
+  results from any execution method; previously it ran anyway (#16).
+- **`AsyncWorkflow` skips rules whose dependency failed**, returning them with
+  `skipped = true`; previously they ran. Rules within a dependency level now
+  also follow `priority` (#13).
+- The `Rule` predicate factories throw `RuleValidationException` for a parameter
+  that is not a name or member path (`customer.age`, `items[1]`) (#15).
 - **BREAKING: `coExecuteWorkflow` now takes its `Workflow` by value.** It
   previously took `Workflow&` and moved from it, silently leaving the caller's
   workflow empty with nothing at the call site to indicate that. Ownership is
@@ -19,6 +31,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame owns the workflow outright, so it cannot dangle.
 
 ### Fixed
+- **Cached rules no longer return another input's result.** The cache key now
+  identifies numbers exactly, escapes strings and covers all integer types. Rules
+  with a C++ object or pointer parameter run uncached, because its content cannot
+  be compared (#10).
+- **Rules that depend on a cached rule no longer disappear** from the results when
+  the dependency comes from the cache (#11).
+- **Editing or deactivating a cached rule takes effect immediately**, including
+  edits to its child rules (#12).
+- **Predicate factories write values correctly.** Text is escaped, which also
+  closes a Lua injection hole; numbers keep full precision; and `Rule::contains`
+  matches literally instead of as a Lua pattern (#15).
+- **`JsonLoader` and `XmlLoader` save rule names.** Without them, a saved workflow
+  with dependencies could not run after loading (#17).
 - **Compiled Lua references are now tracked per engine.** `Rule` kept a single
   `compiledExpressionRef` shared across every engine, while the "already
   compiled?" guard checked a map that was never populated. Compiling a second

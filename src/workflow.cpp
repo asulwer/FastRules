@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <queue>
@@ -399,6 +400,10 @@ bool Workflow::isCompiled() const noexcept {
 
 std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
     auto log = fastrules::logger();
+    if (!isActive) {
+        log->debug("Workflow {} inactive - skipped", id);
+        return {};
+    }
     if (!compiled_) {
         compile(engine);
     }
@@ -443,6 +448,12 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
 
 std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
                                                    ExecutionTracer& tracer) {
+    if (!isActive) {
+        tracer.start();
+        tracer.record(name, "skip", true, "Workflow is inactive");
+        tracer.finish(false);
+        return {};
+    }
     if (!compiled_) {
         compile(engine);
     }
@@ -519,6 +530,9 @@ std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std:
 }
 
 std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
+    if (!isActive) {
+        return {};
+    }
     if (!compiled_) {
         compile(engine);
     }
@@ -656,6 +670,9 @@ std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*
     // call and cannot safely reference caller-owned objects. The workflow must
     // outlive the returned future.
     return std::async(std::launch::async, [this, parameters]() {
+        if (!isActive) {
+            return std::vector<RuleResult>{};
+        }
         auto* threadEngine = acquireEngine();
         if (!threadEngine) {
             RuleResult errorResult;
@@ -677,6 +694,9 @@ std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*
 }
 
 std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
+    if (!isActive) {
+        return {};
+    }
     if (!compiled_) {
         compile(engine);
     }
@@ -730,6 +750,9 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
 }
 
 StreamingResult Workflow::executeStreaming(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
+    if (!isActive) {
+        return StreamingResult([]() -> std::optional<RuleResult> { return std::nullopt; });
+    }
     if (!compiled_) {
         compile(engine);
     }
@@ -791,116 +814,86 @@ std::vector<std::shared_ptr<Rule>> Workflow::resolveExecutionOrder() const {
 
 std::vector<std::vector<std::shared_ptr<Rule>>> Workflow::buildDependencyLevels() const {
     // Kahn's algorithm for topological sort with priority within levels
-    std::unordered_map<int, std::shared_ptr<Rule>> ruleMap;
-    std::unordered_map<int, int> inDegree;
-
-    for (const auto& rule : rules) {
-        ruleMap[rule->id] = rule;
-        inDegree[rule->id] = 0;
+    std::unordered_map<std::string, std::size_t> indexByName;
+    for (std::size_t i = 0; i < rules.size(); ++i) {
+        if (!rules[i]->name.empty()) {
+            indexByName.try_emplace(rules[i]->name, i);
+        }
     }
 
-    // Count dependencies
-    for (const auto& rule : rules) {
-        if (rule->dependsOnRuleName.has_value()) {
-            // Look up the rule by name in the map
-            for (const auto& [lookupId, r] : ruleMap) {
-                if (r->name == rule->dependsOnRuleName.value().c_str()) {
-                    inDegree[rule->id]++;
-                    break;
+    // A top-level rule waits for its own dependency and for every top-level
+    // rule that one of its descendants depends on.
+    std::vector<std::vector<std::size_t>> dependents(rules.size());
+    std::vector<std::size_t> pending(rules.size(), 0);
+
+    for (std::size_t i = 0; i < rules.size(); ++i) {
+        std::unordered_set<std::size_t> dependencies;
+        std::function<void(const Rule&, const std::vector<std::shared_ptr<Rule>>*)> collect =
+            [&](const Rule& rule, const std::vector<std::shared_ptr<Rule>>* siblings) {
+                if (rule.dependsOnRuleName.has_value()) {
+                    const std::string& wanted = *rule.dependsOnRuleName;
+                    // Dependencies between siblings are resolved inside the parent.
+                    const bool isSibling = siblings != nullptr
+                                           && std::any_of(siblings->begin(), siblings->end(),
+                                                          [&](const auto& s) { return s->name == wanted; });
+                    if (!isSibling) {
+                        if (auto it = indexByName.find(wanted); it != indexByName.end()) {
+                            dependencies.insert(it->second);
+                        }
+                    }
                 }
-            }
+                for (const auto& child : rule.childRules) {
+                    collect(*child, &rule.childRules);
+                }
+            };
+        collect(*rules[i], nullptr);
+
+        pending[i] = dependencies.size();
+        for (const std::size_t dependency : dependencies) {
+            dependents[dependency].push_back(i);
         }
     }
 
     std::vector<std::vector<std::shared_ptr<Rule>>> levels;
+    std::vector<std::size_t> ready;
+    for (std::size_t i = 0; i < rules.size(); ++i) {
+        if (pending[i] == 0) {
+            ready.push_back(i);
+        }
+    }
 
-    while (!ruleMap.empty()) {
+    std::size_t placed = 0;
+    while (!ready.empty()) {
+        // Sort by priority, keeping insertion order for equal priorities.
+        std::sort(ready.begin(), ready.end(), [this](std::size_t a, std::size_t b) {
+            return rules[a]->priority != rules[b]->priority ? rules[a]->priority < rules[b]->priority : a < b;
+        });
+
         std::vector<std::shared_ptr<Rule>> level;
-
-        // Find all rules with in-degree 0. Iterate the original `rules` vector
-        // (not `ruleMap`) so the order is deterministic and preserves the
-        // workflow's insertion order — unordered_map iteration order is
-        // implementation-defined and varies across standard libraries.
-        for (const auto& rule : rules) {
-            if (ruleMap.find(rule->id) != ruleMap.end() && inDegree[rule->id] == 0) {
-                level.push_back(rule);
-            }
-        }
-
-        if (level.empty() && !ruleMap.empty()) {
-            throw RuleValidationException("Circular dependency detected in workflow");
-        }
-
-        // Sort level by priority, keeping insertion order for equal priorities.
-        std::stable_sort(level.begin(), level.end(),
-                         [](const auto& a, const auto& b) { return a->priority < b->priority; });
-
-        // Remove processed rules and update in-degrees
-        for (const auto& rule : level) {
-            ruleMap.erase(rule->id);
-
-            // Decrease in-degree for rules depending on this one
-            for (const auto& [remainingId, r] : ruleMap) {
-                (void)remainingId;
-                if (r->dependsOnRuleName.has_value() && r->dependsOnRuleName.value() == rule->name) {
-                    inDegree[r->id]--;
+        std::vector<std::size_t> next;
+        for (const std::size_t index : ready) {
+            level.push_back(rules[index]);
+            for (const std::size_t dependent : dependents[index]) {
+                if (--pending[dependent] == 0) {
+                    next.push_back(dependent);
                 }
             }
         }
+        placed += level.size();
+        levels.push_back(std::move(level));
+        ready = std::move(next);
+    }
 
-        if (!level.empty()) {
-            levels.push_back(level);
-        }
+    if (placed != rules.size()) {
+        throw RuleValidationException("Circular dependency detected in workflow");
     }
     return levels;
 }
 
 void Workflow::checkCircularDependencies() const {
-    // DFS-based cycle detection
-    std::unordered_map<int, std::shared_ptr<Rule>> ruleMap;
-    for (const auto& rule : rules) {
-        ruleMap[rule->id] = rule;
-    }
-
-    enum class VisitState { Unvisited, Visiting, Visited };
-    std::unordered_map<int, VisitState> state;
-
-    for (const auto& [ruleId, _] : ruleMap) {
-        state[ruleId] = VisitState::Unvisited;
-    }
-
-    std::function<bool(int)> dfs = [&](int ruleId) -> bool {
-        state[ruleId] = VisitState::Visiting;
-
-        auto it = ruleMap.find(ruleId);
-        if (it != ruleMap.end() && it->second->dependsOnRuleName.has_value()) {
-            // Look up the dependency ID from the name
-            int depId = -1;
-            for (const auto& [id, r] : ruleMap) {
-                if (r->name == it->second->dependsOnRuleName.value()) {
-                    depId = id;
-                    break;
-                }
-            }
-            if (depId != -1) {
-                if (state[depId] == VisitState::Visiting) {
-                    return true; // Cycle found
-                }
-                if (state[depId] == VisitState::Unvisited && dfs(depId)) {
-                    return true;
-                }
-            }
-        }
-
-        state[ruleId] = VisitState::Visited;
-        return false;
-    };
-
-    for (const auto& [ruleId, _] : ruleMap) {
-        if (state[ruleId] == VisitState::Unvisited && dfs(ruleId)) {
-            throw RuleValidationException("Circular dependency detected");
-        }
-    }
+    // Ordering the rules fails exactly when there is a cycle, including one
+    // that runs through child rules.
+    (void)buildDependencyLevels();
 }
 
 std::vector<std::string> Workflow::getAllActions() const {
@@ -994,12 +987,13 @@ std::string Workflow::toGraph() const {
 
                 // Add dependency edges
                 if (rule->dependsOnRuleName.has_value()) {
-                    // Find parent ID by name
+                    // Find the dependency by name: siblings first, then top-level rules
                     int parentId = -1;
-                    for (const auto& r : rules) {
-                        if (r->name == rule->dependsOnRuleName.value()) {
-                            parentId = r->id;
-                            break;
+                    for (const auto* candidates : {&ruleList, &rules}) {
+                        for (const auto& r : *candidates) {
+                            if (parentId == -1 && r->name == rule->dependsOnRuleName.value()) {
+                                parentId = r->id;
+                            }
                         }
                     }
                     if (parentId != -1) {

@@ -63,6 +63,10 @@ The optional `description` is auto-generated when left empty.
 | `Rule::matchesRegex` | `(param, pattern, desc = "")` | `matchesRegex(param, "pattern")` |
 | `Rule::contains` | `(param, substring, desc = "")` | substring check via `string.find` |
 
+Text values are escaped, so they always match literally. `param` must be a name
+or a member path such as `customer.age` or `items[1]`; anything else throws
+`RuleValidationException`.
+
 ### Example
 
 ```cpp

@@ -9,10 +9,16 @@
 #include "fastrules/rule_result.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <charconv>
 #include <chrono>
+#include <cmath>
 #include <functional>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -122,40 +128,239 @@ bool RuleResult::isFullySuccessful() const noexcept {
     return true;
 }
 
-std::string Rule::buildCacheKey(const std::vector<RuleParameter>& parameters) const {
-    std::ostringstream key;
-    key << id << "|";
-    for (const auto& param : parameters) {
-        key << param.name << "=";
-        // Use std::any type_info for exact type matching + value extraction
-        if (param.value.has_value()) {
-            const std::type_info& ti = param.value.type();
-            if (ti == typeid(int)) {
-                key << std::any_cast<int>(param.value);
-            } else if (ti == typeid(long)) {
-                key << std::any_cast<long>(param.value);
-            } else if (ti == typeid(long long)) {
-                key << std::any_cast<long long>(param.value);
-            } else if (ti == typeid(double)) {
-                key << std::any_cast<double>(param.value);
-            } else if (ti == typeid(float)) {
-                key << std::any_cast<float>(param.value);
-            } else if (ti == typeid(bool)) {
-                key << std::any_cast<bool>(param.value);
-            } else if (ti == typeid(std::string)) {
-                key << std::any_cast<std::string>(param.value);
-            } else if (ti == typeid(const char*)) {
-                key << std::any_cast<const char*>(param.value);
-            } else {
-                // For complex types, hash the type_info + use type name as proxy
-                key << (param.type.has_value() ? param.type.value().name() : "unknown") << "@" << ti.hash_code();
-            }
-        } else {
-            key << "nil";
-        }
-        key << ";";
+namespace {
+
+/// Length-prefix a string so its content can never imitate a key separator.
+void appendText(std::string& key, std::string_view text) {
+    key += std::to_string(text.size());
+    key += ':';
+    key += text;
+}
+
+/// Append an integer value if it holds exactly type T.
+template<typename T>
+bool appendInteger(std::string& key, const std::any& value, char tag) {
+    const auto* number = std::any_cast<T>(&value);
+    if (number == nullptr) {
+        return false;
     }
-    return key.str();
+    key += tag;
+    key += std::to_string(*number);
+    return true;
+}
+
+/// Append a parameter value with a type tag. Returns false if the value cannot
+/// be identified exactly, in which case the result must not be cached.
+bool appendValue(std::string& key, const std::any& value) {
+    if (!value.has_value()) {
+        key += 'n';
+        return true;
+    }
+    if (appendInteger<int>(key, value, 'i') || appendInteger<unsigned int>(key, value, 'u')
+        || appendInteger<long>(key, value, 'l') || appendInteger<unsigned long>(key, value, 'm')
+        || appendInteger<long long>(key, value, 'q') || appendInteger<unsigned long long>(key, value, 'r')
+        || appendInteger<bool>(key, value, 'b')) {
+        return true;
+    }
+    // Floating-point values are identified by their bits: printing them with
+    // the default precision made nearby values share a key.
+    if (const auto* d = std::any_cast<double>(&value)) {
+        key += 'd' + std::to_string(std::bit_cast<std::uint64_t>(*d));
+        return true;
+    }
+    if (const auto* f = std::any_cast<float>(&value)) {
+        key += 'f' + std::to_string(std::bit_cast<std::uint32_t>(*f));
+        return true;
+    }
+    if (const auto* s = std::any_cast<std::string>(&value)) {
+        key += 's';
+        appendText(key, *s);
+        return true;
+    }
+    if (const auto* c = std::any_cast<const char*>(&value)) {
+        if (*c == nullptr) {
+            key += 'n';
+        } else {
+            key += 's';
+            appendText(key, *c);
+        }
+        return true;
+    }
+    // Registered C++ types and pointers: there is no generic way to read the
+    // content, and the type alone does not tell two objects apart.
+    return false;
+}
+
+/// Append everything about a rule and its children that decides the outcome, so
+/// that editing any of them stops older entries from matching.
+void appendSource(std::string& key, const Rule& rule) {
+    key += std::to_string(rule.id);
+    key += rule.isActive ? '+' : '-';
+    appendText(key, rule.name);
+    appendText(key, rule.expression);
+    appendText(key, rule.action);
+    key += rule.dependsOnRuleName.has_value() ? '>' : '.';
+    appendText(key, rule.dependsOnRuleName.value_or(""));
+    key += '(';
+    for (const auto& child : rule.childRules) {
+        appendSource(key, *child);
+    }
+    key += ')';
+}
+
+constexpr std::size_t kNoSibling = static_cast<std::size_t>(-1);
+
+/// Order in which to run a list of child rules, and which sibling each needs.
+struct ChildPlan {
+    std::vector<std::size_t> order;
+    std::vector<std::size_t> dependency; ///< Sibling index, or kNoSibling
+};
+
+/// Siblings run in declaration order, except that a dependency runs first.
+ChildPlan planChildren(const std::vector<std::shared_ptr<Rule>>& children) {
+    ChildPlan plan;
+    plan.order.reserve(children.size());
+    plan.dependency.assign(children.size(), kNoSibling);
+
+    const bool hasDependencies =
+        std::any_of(children.begin(), children.end(), [](const auto& c) { return c->dependsOnRuleName.has_value(); });
+    if (!hasDependencies) {
+        for (std::size_t i = 0; i < children.size(); ++i) {
+            plan.order.push_back(i);
+        }
+        return plan;
+    }
+
+    std::unordered_map<std::string, std::size_t> byName;
+    for (std::size_t i = 0; i < children.size(); ++i) {
+        if (!children[i]->name.empty()) {
+            byName.try_emplace(children[i]->name, i);
+        }
+    }
+    for (std::size_t i = 0; i < children.size(); ++i) {
+        if (children[i]->dependsOnRuleName.has_value()) {
+            if (auto it = byName.find(*children[i]->dependsOnRuleName); it != byName.end()) {
+                plan.dependency[i] = it->second;
+            }
+        }
+    }
+
+    enum class State { Pending, Visiting, Done };
+    std::vector<State> state(children.size(), State::Pending);
+    for (std::size_t i = 0; i < children.size(); ++i) {
+        // Each rule has at most one dependency, so this is a chain.
+        std::vector<std::size_t> chain;
+        std::size_t current = i;
+        while (current != kNoSibling && state[current] == State::Pending) {
+            state[current] = State::Visiting;
+            chain.push_back(current);
+            current = plan.dependency[current];
+        }
+        if (current != kNoSibling && state[current] == State::Visiting) {
+            throw RuleValidationException("Circular dependency detected between child rules: "
+                                          + children[current]->resultKey());
+        }
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+            state[*it] = State::Done;
+            plan.order.push_back(*it);
+        }
+    }
+    return plan;
+}
+
+/// Append the outcome of every dependency that lies outside this rule's own
+/// children. Those outcomes decide whether a child runs, but are not parameters.
+void appendChildDependencies(std::string& key, const Rule& rule, const RuleContext& context) {
+    const ChildPlan plan = planChildren(rule.childRules);
+    for (std::size_t i = 0; i < rule.childRules.size(); ++i) {
+        const Rule& child = *rule.childRules[i];
+        if (child.dependsOnRuleName.has_value() && plan.dependency[i] == kNoSibling) {
+            const auto outcome = context.getResult(*child.dependsOnRuleName);
+            key += outcome.has_value() && outcome->isSuccess() ? '1' : '0';
+        }
+        appendChildDependencies(key, child, context);
+    }
+}
+
+/// Check that every child dependency names a sibling or a top-level rule.
+void validateChildDependencies(const Rule& rule, const std::unordered_set<std::string>& topLevelNames) {
+    const ChildPlan plan = planChildren(rule.childRules); // throws on a cycle
+    for (std::size_t i = 0; i < rule.childRules.size(); ++i) {
+        const Rule& child = *rule.childRules[i];
+        if (child.dependsOnRuleName.has_value() && plan.dependency[i] == kNoSibling
+            && !topLevelNames.contains(*child.dependsOnRuleName)) {
+            throw RuleValidationException("Child rule '" + child.resultKey() + "' depends on non-existent rule: "
+                                          + *child.dependsOnRuleName + " (must be a sibling or a top-level rule)");
+        }
+        validateChildDependencies(child, topLevelNames);
+    }
+}
+
+/// Store a result and its child results under the keys execute() would use.
+void publishResult(RuleContext& context, const Rule& rule, const RuleResult& result) {
+    for (std::size_t i = 0; i < result.childResults.size() && i < rule.childRules.size(); ++i) {
+        publishResult(context, *rule.childRules[i], result.childResults[i]);
+    }
+    context.setResult(rule.resultKey(), result);
+}
+
+/// Write a string as a Lua literal. Quotes, backslashes and brackets use decimal
+/// escapes because ExpressionValidator counts them without parsing strings.
+std::string luaString(std::string_view text) {
+    std::string out = "\"";
+    for (const char c : text) {
+        const auto uc = static_cast<unsigned char>(c);
+        if (uc < 0x20 || uc == 0x7F || std::string_view("\"'\\()[]{}").find(c) != std::string_view::npos) {
+            const std::string digits = std::to_string(static_cast<unsigned>(uc));
+            out += '\\' + std::string(3 - digits.size(), '0') + digits;
+        } else {
+            out += c;
+        }
+    }
+    return out + '"';
+}
+
+/// Write a number so that Lua reads back exactly the same value, whatever the
+/// process locale is.
+std::string luaNumber(double value) {
+    if (std::isnan(value)) {
+        return "(0/0)";
+    }
+    if (std::isinf(value)) {
+        return value > 0 ? "math.huge" : "-math.huge";
+    }
+    std::array<char, 32> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    if (error != std::errc{}) {
+        throw RuleValidationException("Cannot write number for a rule predicate");
+    }
+    return {buffer.data(), end};
+}
+
+/// Accept `name`, `a.b.c` and `items[1]`; reject anything that could add code.
+const std::string& checkedParameter(const std::string& name) {
+    static const std::regex path(R"([A-Za-z_]\w*(\.[A-Za-z_]\w*|\[\d+\])*)", std::regex::ECMAScript);
+    if (!std::regex_match(name, path)) {
+        throw RuleValidationException("Invalid parameter name for a rule predicate: '" + name + "'");
+    }
+    return name;
+}
+
+} // namespace
+
+std::optional<std::string> Rule::buildCacheKey(const std::vector<RuleParameter>& parameters,
+                                               const RuleContext& context) const {
+    std::string key;
+    appendSource(key, *this);
+    appendChildDependencies(key, *this, context);
+    for (const auto& param : parameters) {
+        key += '|';
+        appendText(key, param.name);
+        if (!appendValue(key, param.value)) {
+            return std::nullopt;
+        }
+    }
+    return key;
 }
 
 std::size_t Rule::sourceFingerprint() const {
@@ -390,6 +595,15 @@ void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRu
         }
     }
 
+    // === Child rule dependencies ===
+    std::unordered_set<std::string> topLevelNames;
+    for (const auto& r : allRules) {
+        if (!r.get().name.empty()) {
+            topLevelNames.insert(r.get().name);
+        }
+    }
+    validateChildDependencies(*this, topLevelNames);
+
     isValidated = true;
 }
 
@@ -494,11 +708,11 @@ std::vector<Rule::Id> Rule::getDependencyChain(const std::vector<std::reference_
     return chain;
 }
 
-void Rule::storeInCache(const std::vector<RuleParameter>& parameters, const RuleResult& result) const {
-    if (cacheDuration.has_value() && cacheDuration->count() > 0) {
+void Rule::storeInCache(const std::optional<std::string>& key, const RuleResult& result) const {
+    if (key.has_value() && cacheDuration.has_value()) {
+        const std::string& cacheKey = *key;
         std::lock_guard<std::mutex> lock(cacheMutex_);
         auto now = std::chrono::steady_clock::now();
-        auto cacheKey = buildCacheKey(parameters);
 
         // Bound the cache so workloads with highly variable parameters cannot
         // grow it without limit. Only enforce when inserting a brand-new key.
@@ -544,11 +758,39 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     std::string ruleName = !name.empty() ? name : std::to_string(id);
     log->trace("Executing rule {}", ruleName);
 
-    // Check cache first if cacheDuration is set
+    // Preference: inactive rules are completely skipped - no result, no
+    // evaluation. Checked before the cache, so that switching a rule off takes
+    // effect immediately.
+    if (!isActive) {
+        log->debug("Rule {} inactive - skipped", ruleName);
+        RuleResult skipped;
+        skipped.ruleName = name;
+        skipped.ruleId = id;
+        skipped.executedAt = std::chrono::steady_clock::now();
+        skipped.success = false;
+        skipped.skipped = true;
+        return skipped;
+    }
+
+    // Look in the cache if cacheDuration is set. The key is built once, up
+    // front: it includes dependency outcomes, which must be the ones this
+    // execution started with. No key means the parameters cannot be identified
+    // safely, so the rule simply runs uncached.
+    std::optional<std::string> cacheKey;
     if (cacheDuration.has_value() && cacheDuration->count() > 0) {
+        try {
+            cacheKey = buildCacheKey(parameters, context);
+        } catch (const RuleValidationException&) {
+            // Circular child dependencies; reported below when the children run.
+            cacheKey.reset();
+        }
+        if (!cacheKey.has_value()) {
+            log->debug("Rule {} not cached: its parameters cannot be used as a cache key", ruleName);
+        }
+    }
+    if (cacheKey.has_value()) {
         std::lock_guard<std::mutex> lock(cacheMutex_);
-        auto cacheKey = buildCacheKey(parameters);
-        auto it = cache_.find(cacheKey);
+        auto it = cache_.find(*cacheKey);
         if (it != cache_.end()) {
             // Check if cache entry is still valid (not expired and same generation)
             if (std::chrono::steady_clock::now() < it->second.expiresAt && it->second.generation == cacheGeneration_) {
@@ -556,6 +798,8 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
                 log->debug("Cache hit for rule {}", ruleName);
                 PerformanceCounters::instance().recordExecution(it->second.result->isSuccess(), false, true, false,
                                                                 false);
+                // Dependent rules look the outcome up in the context.
+                publishResult(context, *this, *it->second.result);
                 return *it->second.result;
             }
             // Cache expired or invalidated - remove it
@@ -568,14 +812,6 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     result.ruleName = name; // Use human-readable name instead of ID
     result.ruleId = id;     // Set the rule ID
     result.executedAt = std::chrono::steady_clock::now();
-
-    // Preference: inactive rules are completely skipped - no result, no evaluation
-    if (!isActive) {
-        log->debug("Rule {} inactive - skipped", ruleName);
-        result.success = false;
-        result.skipped = true;
-        return result;
-    }
 
     auto startTime = std::chrono::steady_clock::now();
 
@@ -610,19 +846,12 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
             log->debug("Executing {} child rules for rule {}", childRules.size(), ruleName);
             result.childResults = executeChildRules(engine, context, parameters);
 
-            // Store child results in context so parent expressions can access
-            // them. Key off the child Rule (not result.ruleName) so unnamed
-            // children get distinct "#<id>" keys instead of all colliding on "".
-            for (size_t i = 0; i < result.childResults.size() && i < childRules.size(); ++i) {
-                context.setResult(childRules[i]->resultKey(), result.childResults[i]);
-            }
-
             // Preference: parent only evaluates if ALL children pass
             for (const auto& childResult : result.childResults) {
                 if (!childResult.isSuccess()) {
                     log->info("Child rule {} failed - parent {} aborted", childResult.ruleName, ruleName);
                     setFailure(result, "Child rule " + childResult.ruleName + " failed");
-                    storeInCache(parameters, result);
+                    storeInCache(cacheKey, result);
                     context.setResult(resultKey(), result);
                     return result;
                 }
@@ -636,7 +865,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
             if (!exprResult) {
                 log->info("Rule {} expression evaluated to false", ruleName);
                 setFailure(result, "Expression evaluated to false");
-                storeInCache(parameters, result);
+                storeInCache(cacheKey, result);
                 context.setResult(resultKey(), result);
                 return result;
             }
@@ -696,18 +925,47 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     context.setResult(resultKey(), result);
 
     // Store in cache if applicable
-    storeInCache(parameters, result);
+    storeInCache(cacheKey, result);
 
     return result;
 }
 
 std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& context,
                                                 const std::vector<RuleParameter>& parameters) {
-    std::vector<RuleResult> results;
-    results.reserve(childRules.size());
+    // Results stay in declaration order, even when a dependency runs first.
+    std::vector<RuleResult> results(childRules.size());
+    const ChildPlan plan = planChildren(childRules);
 
-    for (auto& child : childRules) {
-        results.emplace_back(child->execute(engine, context, parameters));
+    for (const std::size_t index : plan.order) {
+        Rule& child = *childRules[index];
+        RuleResult& result = results[index];
+
+        bool dependencyMet = true;
+        if (child.isActive && child.dependsOnRuleName.has_value()) {
+            if (plan.dependency[index] != kNoSibling) {
+                // Read siblings from the local results, not the context: with
+                // executeParallel the context is shared, and another rule may
+                // have a child of the same name.
+                dependencyMet = results[plan.dependency[index]].isSuccess();
+            } else {
+                const auto outcome = context.getResult(*child.dependsOnRuleName);
+                dependencyMet = outcome.has_value() && outcome->isSuccess();
+            }
+        }
+
+        if (dependencyMet) {
+            result = child.execute(engine, context, parameters);
+        } else {
+            result.ruleName = child.name;
+            result.ruleId = child.id;
+            result.executedAt = std::chrono::steady_clock::now();
+            result.skipped = true;
+            result.exception = RuleException("Dependency failed: " + *child.dependsOnRuleName);
+        }
+
+        // Key off the child Rule (not result.ruleName) so unnamed children get
+        // distinct "#<id>" keys instead of all colliding on "".
+        context.setResult(child.resultKey(), result);
     }
 
     return results;
@@ -761,42 +1019,43 @@ int Rule::getActionRef(LuaEngine& engine) {
 Rule Rule::isNotNull(const std::string& parameterName, const std::string& description) {
     Rule rule;
     rule.description = description.empty() ? parameterName + " is not null" : description;
-    rule.expression = "isNotNull(" + parameterName + ")";
+    rule.expression = "isNotNull(" + checkedParameter(parameterName) + ")";
     return rule;
 }
 
 Rule Rule::greaterThan(const std::string& parameterName, double value, const std::string& description) {
     Rule rule;
-    rule.description = description.empty() ? parameterName + " > " + std::to_string(value) : description;
-    rule.expression = parameterName + " > " + std::to_string(value);
+    rule.description = description.empty() ? parameterName + " > " + luaNumber(value) : description;
+    rule.expression = checkedParameter(parameterName) + " > " + luaNumber(value);
     return rule;
 }
 
 Rule Rule::lessThan(const std::string& parameterName, double value, const std::string& description) {
     Rule rule;
-    rule.description = description.empty() ? parameterName + " < " + std::to_string(value) : description;
-    rule.expression = parameterName + " < " + std::to_string(value);
+    rule.description = description.empty() ? parameterName + " < " + luaNumber(value) : description;
+    rule.expression = checkedParameter(parameterName) + " < " + luaNumber(value);
     return rule;
 }
 
 Rule Rule::equals(const std::string& parameterName, const std::string& value, const std::string& description) {
     Rule rule;
     rule.description = description.empty() ? parameterName + " == " + value : description;
-    rule.expression = parameterName + " == \"" + value + "\"";
+    rule.expression = checkedParameter(parameterName) + " == " + luaString(value);
     return rule;
 }
 
 Rule Rule::matchesRegex(const std::string& parameterName, const std::string& pattern, const std::string& description) {
     Rule rule;
     rule.description = description.empty() ? parameterName + " matches " + pattern : description;
-    rule.expression = "matchesRegex(" + parameterName + ", \"" + pattern + "\")";
+    rule.expression = "matchesRegex(" + checkedParameter(parameterName) + ", " + luaString(pattern) + ")";
     return rule;
 }
 
 Rule Rule::contains(const std::string& parameterName, const std::string& substring, const std::string& description) {
     Rule rule;
     rule.description = description.empty() ? parameterName + " contains " + substring : description;
-    rule.expression = "string.find(" + parameterName + ", \"" + substring + "\") ~= nil";
+    rule.expression =
+        "string.find(" + checkedParameter(parameterName) + ", " + luaString(substring) + ", 1, true) ~= nil";
     return rule;
 }
 

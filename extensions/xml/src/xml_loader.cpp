@@ -60,6 +60,9 @@ static std::shared_ptr<Rule> parseRule(const pugi::xml_node& ruleNode) {
 static void serializeRule(pugi::xml_node& parent, const Rule& rule) {
     auto node = parent.append_child("rule");
     node.append_attribute("id").set_value(rule.id);
+    if (!rule.name.empty()) {
+        node.append_attribute("name").set_value(rule.name.c_str()); // dependencies refer to rules by name
+    }
     node.append_attribute("isActive").set_value(rule.isActive);
     node.append_attribute("priority").set_value(rule.priority);
 
