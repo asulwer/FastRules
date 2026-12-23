@@ -260,7 +260,7 @@ Parameters are passed as semicolon-separated key=value pairs:
 ```
 
 Supported types:
-- `int` - Integer values
+- `int` - Integer values. Up to 64 bits are exact; larger ones become `double`
 - `double` - Floating point values
 - `bool` - `true` or `false`
 - `string` - Text values

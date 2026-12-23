@@ -186,7 +186,7 @@ class RuleExecutor {
  */
 class TimeoutGuard {
   private:
-    std::chrono::milliseconds timeout_;
+    [[maybe_unused]] std::chrono::milliseconds timeout_; // Reserved: the guard does no active checking yet
     std::atomic<bool> timedOut_{false};
     std::atomic<bool> completed_{false};
 
@@ -207,6 +207,9 @@ class TimeoutGuard {
     ~TimeoutGuard() {
         completed_.store(true);
     }
+
+    TimeoutGuard(const TimeoutGuard&) = delete;
+    TimeoutGuard& operator=(const TimeoutGuard&) = delete;
 
     /**
      * @brief Check if timeout has occurred

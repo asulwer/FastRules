@@ -183,6 +183,8 @@ void LuaExpressionValidator::validateSyntax(const std::string& expression) const
                 throw ValidationException("Unbalanced braces");
             }
             break;
+        default:
+            break;
         }
     }
 
@@ -297,7 +299,7 @@ std::string ParameterValidator::sanitizeValue(const std::string& value) const {
 SecurityConfig::SecurityConfig()
     : expressionValidator_(std::make_unique<LuaExpressionValidator>()),
       parameterValidator_(std::make_unique<ParameterValidator>()), enableSandboxing_(true),
-      maxExecutionTimeSeconds_(30), maxMemoryBytes_(1024 * 1024 * 100) { // 100 MB default
+      maxExecutionTimeSeconds_(30), maxMemoryBytes_(size_t{1024} * 1024 * 100) { // 100 MB default
 }
 
 LuaExpressionValidator& SecurityConfig::getExpressionValidator() {

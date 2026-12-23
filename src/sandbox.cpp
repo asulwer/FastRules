@@ -102,7 +102,7 @@ static void sandboxInstructionHook(lua_State* L, lua_Debug* ar) {
 }
 
 SandboxConfig::SandboxConfig()
-    : maxMemoryBytes_(1024 * 1024 * 100) // 100 MB default
+    : maxMemoryBytes_(size_t{1024} * 1024 * 100) // 100 MB default
       ,
       maxInstructions_(1000000) // 1 million instructions default
       ,

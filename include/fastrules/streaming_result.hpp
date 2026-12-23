@@ -42,10 +42,13 @@ class StreamingResult {
             advance();
         }
 
+        // Dereferencing end() throws std::bad_optional_access.
         RuleResult& operator*() {
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             return current_.value();
         }
         RuleResult* operator->() {
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             return &current_.value();
         }
 

@@ -328,11 +328,11 @@ LuaEngine::~LuaEngine() {
 }
 
 LuaEngine::LuaEngine(LuaEngine&& other) noexcept
-    : backend_(std::move(other.backend_)), refToBackendId_(std::move(other.refToBackendId_)),
-      coroutineRegistry_(std::move(other.coroutineRegistry_)), coroutineHandles_(std::move(other.coroutineHandles_)),
-      paramNames_(std::move(other.paramNames_)), nextRefId_(other.nextRefId_),
-      typeRegistry_(std::move(other.typeRegistry_)), actionCallbacks_(std::move(other.actionCallbacks_)),
-      compileCount_(other.compileCount_.load()), generation_(other.generation_.load()) {
+    : refToBackendId_(std::move(other.refToBackendId_)), coroutineRegistry_(std::move(other.coroutineRegistry_)),
+      coroutineHandles_(std::move(other.coroutineHandles_)), paramNames_(std::move(other.paramNames_)),
+      nextRefId_(other.nextRefId_), backend_(std::move(other.backend_)), typeRegistry_(std::move(other.typeRegistry_)),
+      actionCallbacks_(std::move(other.actionCallbacks_)), compileCount_(other.compileCount_.load()),
+      generation_(other.generation_.load()) {
     // The Lua state (and therefore every compiled reference) moves with the
     // engine, so the identity must move too - otherwise rules that already
     // cached references against `other` would silently stop matching.
@@ -665,7 +665,7 @@ std::optional<int> LuaEngine::compileExpression(const std::string& expression) {
         }
     }
 
-    int ref;
+    int ref = 0;
     std::string backendId;
     try {
         // Lua is not thread-safe; hold the Lua-state mutex while touching the
@@ -711,7 +711,7 @@ std::optional<int> LuaEngine::compileAction(const std::string& action) {
         }
     }
 
-    int ref;
+    int ref = 0;
     std::string backendId;
     try {
         std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
@@ -749,7 +749,7 @@ std::optional<int> LuaEngine::compileCoroutine(const std::string& expression) {
         }
     }
 
-    int ref;
+    int ref = 0;
     std::string backendId;
     void* handle = nullptr;
     {
@@ -986,7 +986,7 @@ void LuaEngine::clearGlobals() {
 }
 
 std::optional<std::any> LuaEngine::await(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context) {
-    bool completed;
+    bool completed = false;
     do {
         completed = resumeCoroutine(ref, parameters, context);
     } while (!completed);

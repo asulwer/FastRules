@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Registered objects are removed from Lua after an expression or action fails, too.
 - Importing version histories keeps each version's `priority`.
 - The documentation no longer uses field names that do not exist (#19).
+- **`SandboxGuard` can no longer be copied.** Destroying a copy removed the
+  sandbox while the original guard was still in scope.
+- `Rule`, `RuleContext` and `RuleVersionHistory` no longer declare move operations
+  that the compiler silently deleted. Moving one still copies it, as before.
+- **The clang-tidy CI job checks the code again**, with a pinned version. It could
+  previously pass when clang-tidy rejected its configuration and checked nothing.
 - **Cached rules no longer return another input's result.** The cache key now
   identifies numbers exactly, escapes strings and covers all integer types. Rules
   with a C++ object or pointer parameter run uncached, because its content cannot
@@ -74,6 +80,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matches literally instead of as a Lua pattern (#15).
 - **`JsonLoader` and `XmlLoader` save rule names.** Without them, a saved workflow
   with dependencies could not run after loading (#17).
+- **A failed `coExecuteWorkflow` no longer looks like a success.**
+  `AsyncWorkflowTask::get()` returned empty results instead of rethrowing the
+  exception. It also no longer crashes on a default-constructed or moved-from
+  task, and returns no results instead.
+- **Large integers passed through the C API keep their value.** Integers an `int`
+  cannot hold were silently changed. They are now passed as `long long`, or as
+  `double` if they do not fit that either.
+- **Assigning two `RuleContext` objects to each other from different threads no
+  longer deadlocks.**
 - **Compiled Lua references are now tracked per engine.** `Rule` kept a single
   `compiledExpressionRef` shared across every engine, while the "already
   compiled?" guard checked a map that was never populated. Compiling a second

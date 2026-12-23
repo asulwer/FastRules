@@ -527,7 +527,7 @@ class LuaEngine {
      * @param logger Shared pointer to spdlog logger
      */
     void setLogger(std::shared_ptr<spdlog::logger> logger) {
-        logger_ = logger;
+        logger_ = std::move(logger);
     }
 
     /// @brief Get the configured logger

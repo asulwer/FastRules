@@ -579,6 +579,8 @@ void* LuaBridge3Backend::createCoroutine(const std::string& id) {
     // Push compiled function onto thread stack
     lua_rawgeti(thread, LUA_REGISTRYINDEX, it->second);
 
+    // The handle is an opaque registry reference and is never dereferenced.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
     void* handle = reinterpret_cast<void*>(static_cast<intptr_t>(threadRef));
     pImpl_->coroutines_[threadRef] = thread;
     return handle;
@@ -652,11 +654,9 @@ void LuaBridge3Backend::setGlobal(const std::string& name, const LuaValue& value
         case LuaType::Table:
         case LuaType::Function:
         case LuaType::Userdata:
+        default:
             // For complex types, we push nil as a fallback
             // In a full implementation, we'd need to convert the table properly
-            lua_pushnil(pImpl_->L);
-            break;
-        default:
             lua_pushnil(pImpl_->L);
             break;
         }
@@ -1086,7 +1086,7 @@ void LuaBridge3Backend::bindActions(ActionCallbacks* callbacks) {
         // unconditionally made actionHandlers_ grow by the full handler set on
         // every bindActions() call - and bindActions() runs on each
         // compileAction(), each Workflow::compile() and once per engine clone.
-        int handlerId;
+        int handlerId = 0;
         auto existing = pImpl_->actionHandlerIds_.find(name);
         if (existing != pImpl_->actionHandlerIds_.end()) {
             handlerId = existing->second;
