@@ -238,8 +238,9 @@ ChildPlan planChildren(const std::vector<std::shared_ptr<Rule>>& children) {
         }
     }
     for (std::size_t i = 0; i < children.size(); ++i) {
-        if (children[i]->dependsOnRuleName.has_value()) {
-            if (auto it = byName.find(*children[i]->dependsOnRuleName); it != byName.end()) {
+        const auto& dependencyName = children[i]->dependsOnRuleName;
+        if (dependencyName.has_value()) {
+            if (auto it = byName.find(*dependencyName); it != byName.end()) {
                 plan.dependency[i] = it->second;
             }
         }
