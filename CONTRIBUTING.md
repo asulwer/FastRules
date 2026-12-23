@@ -6,6 +6,16 @@
 2. Clone your fork: `git clone https://github.com/YOUR_USERNAME/fastrules.git`
 3. Create a branch: `git checkout -b feature/my-feature`
 
+Turn on the commit hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+It builds the staged files and runs every test before each commit, and refuses
+the commit if anything fails. The first run builds everything; later ones only
+rebuild what changed. GitHub repeats the tests on Linux, plain and with sanitizers.
+
 ## Building
 
 ```bash
@@ -42,7 +52,7 @@ TEST_CASE("My new feature works", "[feature]") {
 }
 ```
 
-Run tests before submitting:
+The commit hook runs all tests. To run the core suite yourself:
 ```bash
 # Windows
 .\build\Release\fastrules_tests.exe

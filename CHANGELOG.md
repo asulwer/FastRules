@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Tests run locally before each commit.** Contributors enable the hook with
+  `git config core.hooksPath .githooks`. GitHub repeats the tests on Linux only,
+  plain and with sanitizers; the Windows test run and coverage job are gone.
 - **`dependsOnRuleName` now works on child rules.** A child can depend on a
   sibling or on a top-level rule, and its parent runs after every top-level rule
   its children need. If the dependency fails, the child is skipped and the parent

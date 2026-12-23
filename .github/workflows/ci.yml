@@ -1,4 +1,8 @@
 # CI/CD: FastRules GitHub Actions
+#
+# Every test runs locally before each commit: see .githooks/pre-commit. The Linux
+# jobs run them here too, plain and with sanitizers, because the hook only covers
+# the system you commit from. The Windows job only checks that they compile.
 
 name: CI
 
@@ -40,11 +44,6 @@ jobs:
 
       - name: Build
         run: cmake --build build --config Release
-
-      # ctest is generator-agnostic and picks up the extension suites too,
-      # rather than hard-coding per-target output paths.
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
 
   build-ubuntu:
     runs-on: ubuntu-latest
@@ -141,7 +140,7 @@ jobs:
           export ASAN_OPTIONS="detect_leaks=0:check_initialization_order=1:strict_init_order=1"
           ./build/fastrules_tests
 
-  conan-test-package:
+  conan-package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -153,7 +152,7 @@ jobs:
       - name: Conan version
         run: echo "${{ steps.install-conan.outputs.version }}"
 
-      - name: Conan test_package
+      - name: Create package
         run: |
           conan profile detect --force
           conan create . --build=missing -o with_json=True -o with_xml=True
