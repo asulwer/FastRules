@@ -1,61 +1,121 @@
 ---
 # Clang-tidy configuration for FastRules
-# Focus on high-value checks, filter noise
+#
+# The Lint workflow fails on any warning, so everything enabled here must be
+# clean. It pins clang-tidy 21; whole check families are enabled below, and each
+# release adds checks to them, so expect to revisit this list when moving the pin.
+# It is also kept clean for clang-tidy 22, which ships with Visual Studio 18.
+#
+# History: until the runner image moved to clang-tidy 21, this file was probably
+# never applied. ExcludeHeaderFilterRegex needs clang-tidy 19, and older versions
+# reject the whole file over it. The workflow filtered that error out and passed.
+# The list had therefore never been compared with what the code really does, and
+# several options named checks or settings that do not exist.
+#
+# When a check fires: fix real defects, use NOLINTNEXTLINE(check) with a reason
+# for a one-off, and disable a check here only if it contradicts how the project
+# is written.
 
-Checks: >
-  bugprone-*,
-  cppcoreguidelines-*,
-  modernize-*,
-  performance-*,
-  portability-*,
-  readability-*,
-  -cppcoreguidelines-avoid-magic-numbers,
-  -cppcoreguidelines-pro-type-reinterpret-cast,
-  -cppcoreguidelines-pro-type-vararg,
-  -modernize-use-trailing-return-type,
-  -readability-named-parameter,
-  -readability-uppercase-literal-suffix,
-  -readability-implicit-bool-conversion,
-  -bugprone-easily-swappable-parameters
+Checks:
+  - bugprone-*
+  - cppcoreguidelines-*
+  - modernize-*
+  - performance-*
+  - portability-*
+  - readability-*
+
+  # Contradicts a project convention.
+  - -portability-avoid-pragma-once             # headers use #pragma once
+  - -readability-braces-around-statements      # short guard clauses go unbraced
+  - -modernize-use-trailing-return-type
+  - -modernize-use-nodiscard                   # applied by judgement
+  - -readability-named-parameter
+  - -readability-uppercase-literal-suffix
+  - -readability-implicit-bool-conversion
+  - -cppcoreguidelines-non-private-member-variables-in-classes  # Rule, Workflow have public data
+
+  # Inherent to embedding Lua and exposing a C API: raw handles, malloc'd strings
+  # the caller frees, a realloc-based Lua allocator, light userdata keys, fields
+  # read by byte offset.
+  - -cppcoreguidelines-owning-memory
+  - -cppcoreguidelines-no-malloc
+  - -cppcoreguidelines-pro-bounds-pointer-arithmetic
+  - -cppcoreguidelines-pro-type-const-cast
+  - -cppcoreguidelines-pro-type-reinterpret-cast
+  - -cppcoreguidelines-pro-type-vararg
+  - -cppcoreguidelines-avoid-non-const-global-variables  # thread_local hook deadline
+
+  # The coroutines start eagerly and never suspend before finishing, so their
+  # reference parameters cannot dangle. Re-enable if one gains a co_await.
+  - -cppcoreguidelines-avoid-reference-coroutine-parameters
+
+  # Too noisy to act on.
+  - -bugprone-easily-swappable-parameters
+  - -cppcoreguidelines-avoid-magic-numbers
+  - -readability-magic-numbers                 # alias of the one above
+  - -readability-identifier-length             # L, it, fn, ms, ...
+  - -readability-function-cognitive-complexity
+  - -cppcoreguidelines-avoid-const-or-ref-data-members
+  - -cppcoreguidelines-avoid-do-while
+  - -performance-enum-size
+
+  # Style rewrites with no effect on behaviour. Existing code is not converted in
+  # bulk; these can be enabled one at a time along with the matching clean-up.
+  - -cppcoreguidelines-prefer-member-initializer
+  - -cppcoreguidelines-use-default-member-init
+  - -modernize-avoid-bind
+  - -modernize-deprecated-headers
+  - -modernize-loop-convert
+  - -modernize-pass-by-value
+  - -modernize-return-braced-init-list
+  - -modernize-use-auto
+  - -modernize-use-default-member-init
+  - -modernize-use-designated-initializers
+  - -modernize-use-emplace
+  - -modernize-use-equals-delete
+  - -modernize-use-integer-sign-comparison
+  - -modernize-use-ranges
+  - -modernize-use-scoped-lock
+  - -modernize-use-starts-ends-with
+  - -readability-ambiguous-smartptr-reset-call
+  - -readability-avoid-nested-conditional-operator
+  - -readability-container-contains
+  - -readability-convert-member-functions-to-static
+  - -readability-else-after-return
+  - -readability-isolate-declaration
+  - -readability-math-missing-parentheses
+  - -readability-qualified-auto
+  - -readability-redundant-declaration
+  - -readability-redundant-member-init
+  - -readability-simplify-boolean-expr
+  - -readability-use-anyofallof
+  - -readability-use-std-min-max
+
+  # New in clang-tidy 22; no effect on the pinned version.
+  - -bugprone-throwing-static-initialization
+  - -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access
+  - -modernize-avoid-c-style-cast
+  - -readability-redundant-parentheses
 
 WarningsAsErrors: ''
 
 HeaderFilterRegex: 'include/fastrules/.*'
 
 CheckOptions:
-  # Allow short variable names in loops
-  - key:   readability-identifier-length.IgnoredVariableNames
-    value: 'i|j|k|x|y|z|it|_'
-  # Allow short names in for-range loops
-  - key:   readability-identifier-length.IgnoredLoopVariableNames
-    value: 'i|j|k|x|y|z|it|_|id'
-  # Allow 2-letter type aliases
-  - key:   readability-identifier-length.MinimumTypeNameLength
-    value: 3
-  # Don't force const& for cheap-to-copy types
-  - key:   cppcoreguidelines-avoid-const-or-ref-data-members.IncludePointers
-    value: 0
-  # Allow exceptions (we use them for error handling)
-  - key:   cppcoreguidelines-avoid-exceptions.WarnOnLargeFunctions
-    value: 0
-  # Allow non-const references (needed for output params)
-  - key:   cppcoreguidelines-avoid-non-const-global-variables
-    value: 0
-  # Allow implicit bool conversion in conditions
-  - key:   readability-implicit-bool-conversion.AllowIntegerConditions
-    value: 1
-  - key:   readability-implicit-bool-conversion.AllowPointerConditions
-    value: 1
-  # Allow designated initializers (modern C++20 feature)
-  - key:   modernize-use-designated-initializers.IgnoreMacros
-    value: 0
-  # Allow brace initialization for return statements
-  - key:   modernize-return-braced-init-list
-    value: 0
-  # Namespace comments are optional for short namespaces
-  - key:   llvm-namespace-comment.ShortNamespaceLines
-    value: 10
+  # fastrules.h is a C header, so its typedefs have to stay.
+  modernize-use-using.IgnoreExternC: true
+  # An empty catch is fine when its comment says the error is ignored on purpose.
+  bugprone-empty-catch.IgnoreCatchWithKeywords: 'ignore;Ignore;skip'
+  # Only running out of memory is allowed to terminate a noexcept function.
+  bugprone-exception-escape.IgnoredExceptions: 'std::bad_alloc,std::bad_array_new_length,bad_alloc,bad_array_new_length'
+  # Counters are divided as doubles for averages; the lost precision is harmless.
+  bugprone-narrowing-conversions.WarnOnIntegerToFloatingPointNarrowingConversion: false
+  cppcoreguidelines-narrowing-conversions.WarnOnIntegerToFloatingPointNarrowingConversion: false
+  # Deleted copies already rule out moves, and a defaulted virtual destructor on
+  # an interface needs no companions.
+  cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
+  cppcoreguidelines-special-member-functions.AllowMissingMoveFunctions: true
+  cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
 
 # Exclude generated files and third-party code
-ExcludeHeaderFilterRegex: >
-  (_deps|vcpkg_installed|build_|\.cache|third_party|external)/.*
+ExcludeHeaderFilterRegex: '(_deps|vcpkg_installed|build_|\.cache|third_party|external)/.*'

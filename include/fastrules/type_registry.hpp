@@ -74,7 +74,7 @@ namespace fastrules {
  */
 struct TypeField {
     std::string name;    ///< Field name in Lua
-    size_t offset;       ///< Byte offset from object start
+    size_t offset = 0;   ///< Byte offset from object start
     std::string luaType; ///< Lua type: "int", "double", "bool", "string"
 };
 
@@ -155,10 +155,10 @@ class TypeRegistry {
     TypeRegistry& operator=(const TypeRegistry&) = default;
 
     /// @brief Move constructor
-    TypeRegistry(TypeRegistry&&) = default;
+    TypeRegistry(TypeRegistry&&) noexcept = default;
 
     /// @brief Move assignment
-    TypeRegistry& operator=(TypeRegistry&&) = default;
+    TypeRegistry& operator=(TypeRegistry&&) noexcept = default;
 
     /**
      * @brief Register a C++ type
@@ -358,7 +358,7 @@ class TypeRegistry {
         }
 
         template<typename ReturnType>
-        static void pushReturn(lua_State* L, ReturnType&& value) {
+        static void pushReturn(lua_State* L, const ReturnType& value) {
             using Decayed = std::decay_t<ReturnType>;
             if constexpr (std::is_same_v<Decayed, bool>) {
                 lua_pushboolean(L, value);

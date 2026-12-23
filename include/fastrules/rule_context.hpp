@@ -85,11 +85,8 @@ class RuleContext {
     /// @brief Copy assignment
     RuleContext& operator=(const RuleContext& other);
 
-    /// @brief Move constructor
-    RuleContext(RuleContext&&) = default;
-
-    /// @brief Move assignment
-    RuleContext& operator=(RuleContext&&) = default;
+    // No move operations: the mutex member makes them impossible, and defaulting
+    // them only declared deleted functions. Moving an rvalue copies.
 
     // ========================================================================
     // Result Management

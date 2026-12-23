@@ -2,6 +2,7 @@
 #include "fastrules/sandbox.hpp"
 #include <doctest/doctest.h>
 #include <lua.hpp>
+#include <type_traits>
 
 TEST_CASE("SandboxConfig basic functionality") {
     fastrules::SandboxConfig config;
@@ -91,6 +92,11 @@ TEST_CASE("SandboxManager basic functionality") {
     CHECK_NOTHROW(manager.validateCode("return os.execute('ls')")); // Should not throw when disabled
     config.setEnabled(true);
 }
+
+// A copied guard would remove the sandbox when the copy is destroyed, while the
+// original guard is still in scope.
+static_assert(!std::is_copy_constructible_v<fastrules::SandboxGuard>);
+static_assert(!std::is_copy_assignable_v<fastrules::SandboxGuard>);
 
 TEST_CASE("SandboxGuard basic functionality") {
     // Create a Lua state

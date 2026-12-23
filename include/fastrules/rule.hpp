@@ -387,11 +387,8 @@ class Rule {
     /// @brief Virtual destructor for inheritance support
     virtual ~Rule();
 
-    /// @brief Move constructor
-    Rule(Rule&&) = default;
-
-    /// @brief Move assignment
-    Rule& operator=(Rule&&) = default;
+    // No move operations: the mutex member makes them impossible, and defaulting
+    // them only declared deleted functions. Moving an rvalue copies.
 
     /// @brief Copy constructor (copies child rules deeply)
     Rule(const Rule& other);
@@ -623,7 +620,7 @@ class Rule {
         explicit Builder(Id id);
 
         /// @brief Set the rule name
-        Builder& withName(std::string name);
+        Builder& withName(std::string ruleName);
 
         /// @brief Set the rule description
         Builder& withDescription(std::string desc);
@@ -650,7 +647,7 @@ class Rule {
         Builder& dependsOn(std::string ruleName);
 
         /// @brief Set the dependency rule name and dependent rules (by reference)
-        Builder& dependsOn(std::string ruleName, std::vector<std::reference_wrapper<const Rule>> dependentRules);
+        Builder& dependsOn(std::string ruleName, const std::vector<std::reference_wrapper<const Rule>>& candidates);
 
         /// @brief Add a child rule
         Builder& withChild(std::shared_ptr<Rule> child);
@@ -689,7 +686,7 @@ class Rule {
     struct CacheEntry {
         std::shared_ptr<RuleResult> result;              ///< The cached result
         std::chrono::steady_clock::time_point expiresAt; ///< Expiration time
-        int generation;                                  ///< Cache generation when stored
+        int generation = 0;                              ///< Cache generation when stored
     };
 
     /// Upper bound on cached entries per rule; prevents unbounded growth when
@@ -841,8 +838,8 @@ inline Rule::Builder::Builder(Id id) : rule_(std::make_shared<Rule>()) {
     rule_->id = id;
 }
 
-inline Rule::Builder& Rule::Builder::withName(std::string name) {
-    rule_->name = std::move(name);
+inline Rule::Builder& Rule::Builder::withName(std::string ruleName) {
+    rule_->name = std::move(ruleName);
     return *this;
 }
 
@@ -887,15 +884,15 @@ inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName) {
 }
 
 inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName,
-                                               std::vector<std::reference_wrapper<const Rule>> dependentRules) {
+                                               const std::vector<std::reference_wrapper<const Rule>>& candidates) {
     rule_->dependsOnRuleName = std::move(ruleName);
 
     // Validate for circular dependency
     if (rule_->dependsOnRuleName.has_value()) {
-        // Build lookup maps from dependentRules
+        // Build lookup maps from candidates
         std::unordered_map<int, const Rule*> ruleMap;
         std::unordered_map<std::string, int> nameToId;
-        for (const auto& ref : dependentRules) {
+        for (const auto& ref : candidates) {
             ruleMap[ref.get().id] = &ref.get();
             if (!ref.get().name.empty()) {
                 nameToId[ref.get().name] = ref.get().id;
@@ -918,6 +915,7 @@ inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName,
                 // Check if this rule depends back on the rule we're building
                 auto ruleIt = ruleMap.find(current);
                 if (ruleIt != ruleMap.end() && ruleIt->second->dependsOnRuleName.has_value()) {
+                    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): has_value() is checked just above.
                     auto nextIt = nameToId.find(ruleIt->second->dependsOnRuleName.value());
                     if (nextIt != nameToId.end()) {
                         if (nextIt->second == rule_->id) {

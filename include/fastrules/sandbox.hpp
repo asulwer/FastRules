@@ -339,6 +339,11 @@ class SandboxGuard {
      * @brief Destructor - removes sandbox restrictions
      */
     ~SandboxGuard();
+
+    // Not copyable: destroying a copy would lift the sandbox while the original
+    // guard still expects it to be in force.
+    SandboxGuard(const SandboxGuard&) = delete;
+    SandboxGuard& operator=(const SandboxGuard&) = delete;
 };
 
 } // namespace fastrules

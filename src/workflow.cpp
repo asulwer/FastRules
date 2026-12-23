@@ -568,7 +568,7 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
             futures.reserve(batchEnd - offset);
 
             for (size_t i = offset; i < batchEnd; ++i) {
-                auto rule = pending[i];
+                const auto& rule = pending[i];
                 futures.push_back(std::async(std::launch::async, [&context, &parameters, rule, this]() {
                     RuleResult outcome;
                     outcome.ruleName = rule->name;

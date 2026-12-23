@@ -23,6 +23,7 @@ class PerformanceCounters {
         std::atomic<uint64_t> totalExecutionTimeNs{0};
 
         Counters() = default;
+        ~Counters() = default;
         Counters(const Counters& other) {
             totalRulesExecuted.store(other.totalRulesExecuted.load());
             totalRulesSuccessful.store(other.totalRulesSuccessful.load());

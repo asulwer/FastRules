@@ -66,6 +66,7 @@ class RuleVersionHistory {
     [[nodiscard]] std::vector<RuleVersion> getVersions() const;
 
     RuleVersionHistory() = default;
+    ~RuleVersionHistory() = default;
     RuleVersionHistory(const RuleVersionHistory& other) {
         std::lock_guard<std::mutex> lock(other.mutex_);
         ruleId = other.ruleId;
@@ -84,8 +85,8 @@ class RuleVersionHistory {
         }
         return *this;
     }
-    RuleVersionHistory(RuleVersionHistory&&) = default;
-    RuleVersionHistory& operator=(RuleVersionHistory&&) = default;
+    // No move operations: the mutex member makes them impossible, and defaulting
+    // them only declared deleted functions. Moving an rvalue copies.
 
   private:
     std::vector<RuleVersion> versions_;
