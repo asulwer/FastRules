@@ -99,7 +99,7 @@ class Workflow {
     int id = 0;              ///< Workflow identifier
     std::string name;        ///< Human-readable name
     std::string description; ///< Human-readable description
-    bool isActive = true;    ///< Whether this workflow is active
+    bool isActive = true;    ///< Whether this workflow runs; if false, executing it returns no results
 
     // ========================================================================
     // Rules
@@ -566,10 +566,7 @@ class Workflow {
     /**
      * @brief Check for circular dependencies
      *
-     * Uses DFS with three-color marking:
-     * - White: unvisited
-     * - Gray: visiting (in current DFS path) - cycle detected if reached
-     * - Black: finished
+     * Includes cycles that run through the dependencies of child rules.
      *
      * @throws RuleValidationException if a cycle is found
      */

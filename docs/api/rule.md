@@ -46,10 +46,10 @@ rule.isActive = true;
 | `description` | `std::string` | Human-readable description |
 | `isActive` | `bool` | If false, skipped during execution |
 | `priority` | `int` | Execution order (lower = earlier) |
-| `dependsOnRuleId` | `std::optional<int>` | Must succeed before this rule runs |
+| `dependsOnRuleName` | `std::optional<std::string>` | Must succeed before this rule runs. A child rule can name a sibling or a top-level rule |
 | `childRules` | `std::vector<std::shared_ptr<Rule>>` | Child rules execute first (bubble-up) |
 | `timeout` | `std::optional<std::chrono::milliseconds>` | Per-rule timeout |
-| `cacheDuration` | `std::optional<std::chrono::milliseconds>` | Cache successful results |
+| `cacheDuration` | `std::optional<std::chrono::milliseconds>` | Cache results per set of parameter values |
 
 ## Methods
 

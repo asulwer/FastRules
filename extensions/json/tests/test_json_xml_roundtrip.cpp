@@ -90,3 +90,42 @@ TEST_CASE("JSON to XML roundtrip") {
         REQUIRE(restored.rules[1]->dependsOnRuleName.value() == workflow.rules[1]->dependsOnRuleName.value());
     }
 }
+
+// The loaders used to drop rule names on save. Dependencies refer to rules by
+// name, so a saved workflow that used them could not run after loading (#17).
+TEST_CASE("Saved workflow keeps rule names and still runs") {
+    Workflow workflow;
+    workflow.id = 1;
+    auto a = Rule::Builder(1).withName("A").withExpression("true").build();
+    auto b = Rule::Builder(2).withName("B").withExpression("true").dependsOn("A").build();
+    b->childRules = {Rule::Builder(3).withName("second").withExpression("true").dependsOn("first").build(),
+                     Rule::Builder(4).withName("first").withExpression("true").build()};
+    workflow.rules = {a, b};
+
+    auto check = [](Workflow restored) {
+        REQUIRE(restored.rules.size() == 2);
+        CHECK(restored.rules[0]->name == "A");
+        CHECK(restored.rules[1]->name == "B");
+        REQUIRE(restored.rules[1]->childRules.size() == 2);
+        CHECK(restored.rules[1]->childRules[0]->name == "second");
+
+        LuaEngine engine;
+        const auto results = restored.execute(engine, {});
+        REQUIRE(results.size() == 2);
+        CHECK(results[0].isSuccess());
+        CHECK(results[1].isSuccess());
+    };
+
+    SUBCASE("JSON") {
+        check(JsonLoader::loadWorkflow(JsonLoader::saveWorkflow(workflow)));
+    }
+    SUBCASE("JSON pretty") {
+        check(JsonLoader::loadWorkflow(JsonLoader::saveWorkflowPretty(workflow)));
+    }
+    SUBCASE("XML") {
+        check(XmlLoader::loadWorkflow(XmlLoader::saveWorkflow(workflow)));
+    }
+    SUBCASE("XML pretty") {
+        check(XmlLoader::loadWorkflow(XmlLoader::saveWorkflowPretty(workflow)));
+    }
+}

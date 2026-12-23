@@ -27,6 +27,10 @@ rule->cacheDuration = std::chrono::milliseconds(1000);
 // Result cached for 1 second
 ```
 
+Results are cached per set of parameter values. Editing the rule or its child
+rules starts afresh. Rules with a C++ object or pointer parameter always run,
+because its content cannot be compared.
+
 ### 2. Pre-compile Rules
 
 ```cpp

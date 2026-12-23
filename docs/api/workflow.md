@@ -56,7 +56,10 @@ std::vector<RuleResult> execute(
 
 Executes rules in priority order, respecting dependencies.
 
-Rules with `dependsOnRuleId` only run if the dependency succeeded.
+Rules with `dependsOnRuleName` only run if the dependency succeeded. This also
+applies to child rules, whose parent fails if the dependency does.
+
+A workflow with `isActive = false` returns no results.
 
 **Returns:** Vector of results for active rules (skipped rules omitted).
 

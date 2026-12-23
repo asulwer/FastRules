@@ -311,6 +311,11 @@ class Rule {
      *
      * Dependencies are resolved by name at execution time, allowing
      * dynamic rule relationships.
+     *
+     * A child rule can depend on a sibling or on a top-level rule; a sibling
+     * of the same name wins. If that dependency fails, the child is skipped
+     * and its parent fails. The parent runs after every top-level rule that
+     * its children depend on.
      */
     std::optional<std::string> dependsOnRuleName;
 
@@ -329,9 +334,12 @@ class Rule {
      * result until the TTL expires or the cache is invalidated.
      *
      * Cache key includes:
-     * - Rule ID
-     * - Parameter names and values
-     * - Cache generation number
+     * - Rule ID, expression and action, and those of all child rules
+     * - Parameter names, types and values
+     * - Outcomes of other rules that child rules depend on
+     *
+     * Rules with a parameter that is a C++ object or pointer run uncached,
+     * because its content cannot be compared.
      */
     std::optional<std::chrono::milliseconds> cacheDuration;
 
@@ -461,13 +469,14 @@ class Rule {
      * @brief Execute the rule with given parameters
      *
      * Executes the full rule lifecycle:
-     * 1. Check cache
-     * 2. Check rate limiting
-     * 3. Validate parameters
-     * 4. Execute children
-     * 5. Evaluate expression
-     * 6. Execute action
-     * 7. Cache result
+     * 1. Check whether the rule is active
+     * 2. Check cache
+     * 3. Check rate limiting
+     * 4. Validate parameters
+     * 5. Execute children
+     * 6. Evaluate expression
+     * 7. Execute action
+     * 8. Cache result
      *
      * @param engine The LuaEngine to execute with
      * @param context The execution context for results/variables
@@ -530,6 +539,8 @@ class Rule {
      * @param parameterName The parameter to check
      * @param description Optional description (auto-generated if empty)
      * @return A Rule checking isNotNull(parameterName)
+     * @throws RuleValidationException if parameterName is not a name or a
+     *         member path such as `customer.age` (applies to all predicates)
      */
     [[nodiscard]] static Rule isNotNull(const std::string& parameterName, const std::string& description = "");
 
@@ -697,17 +708,20 @@ class Rule {
      * - Rule ID
      * - Parameter names and values (type-specific serialization)
      *
-     * @param parameters The parameters to hash
-     * @return A unique cache key
+     * @param parameters The parameters to identify
+     * @param context Supplies the outcome of rules that child rules depend on
+     * @return A unique cache key, or nullopt if a parameter cannot be
+     *         identified exactly (such as a C++ object); do not cache then
      */
-    [[nodiscard]] std::string buildCacheKey(const std::vector<RuleParameter>& parameters) const;
+    [[nodiscard]] std::optional<std::string> buildCacheKey(const std::vector<RuleParameter>& parameters,
+                                                           const RuleContext& context) const;
 
     /**
      * @brief Store a result in the cache
-     * @param parameters The parameters used (for cache key)
+     * @param key Key from buildCacheKey(); nothing is stored without one
      * @param result The result to cache
      */
-    void storeInCache(const std::vector<RuleParameter>& parameters, const RuleResult& result) const;
+    void storeInCache(const std::optional<std::string>& key, const RuleResult& result) const;
 
     // ========================================================================
     // Compiled References (Per-Engine)
