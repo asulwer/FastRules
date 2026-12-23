@@ -20,7 +20,10 @@ on:
 
 jobs:
   clang-tidy:
-    runs-on: ubuntu-latest
+    # Runner image and clang-tidy are pinned together: the package only exists on
+    # matching images, and each clang-tidy release adds checks to the families
+    # enabled in .clang-tidy. Move the pin on purpose, and update .clang-tidy with it.
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
 
@@ -38,34 +41,39 @@ jobs:
           # This job configures with VCPKG_MANIFEST_MODE=OFF and no vcpkg
           # toolchain, so every dependency must come from apt. lua and spdlog
           # were missing, which failed configure before clang-tidy ever ran.
-          sudo apt install -y clang-tidy ninja-build liblua5.4-dev libspdlog-dev
+          sudo apt install -y clang-tidy-21 ninja-build liblua5.4-dev libspdlog-dev
 
       # Named "with vcpkg" historically, but this is a system-package configure.
       # Tests stay off: only src/ is linted, so doctest is not needed.
+      #
+      # CMAKE_CXX_SCAN_FOR_MODULES=OFF: with C++23, CMake otherwise adds an
+      # @<file>.modmap argument that exists only during a build, and clang-tidy
+      # reports each one as a missing file. The project has no modules.
+      #
+      # FMT_CONSTEVAL= turns off fmt's compile-time format check, which Clang 21
+      # rejects in Ubuntu's fmt 10.1.1 (see also the sanitizer jobs in ci.yml).
       - name: Configure
         run: |
           cmake -B build -S . \
             -G Ninja \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+            -DCMAKE_CXX_FLAGS="-DFMT_CONSTEVAL=" \
             -DVCPKG_MANIFEST_MODE=OFF
 
+      # pipefail and --warnings-as-errors make clang-tidy's own exit status decide
+      # the result. This used to be a grep over the log that dropped every line
+      # mentioning "clang-tidy", which also hid "invalid .clang-tidy" errors: the
+      # job could pass without having checked anything.
       - name: Run clang-tidy (src only)
         run: |
+          set -o pipefail
           # Only check our source files, not generated/third-party
           find src -name '*.cpp' -print0 | \
-            xargs -0 clang-tidy -p build --config-file=.clang-tidy \
-            --header-filter='include/fastrules/.*' 2>&1 | \
+            xargs -0 clang-tidy-21 -p build --config-file=.clang-tidy \
+            --header-filter='include/fastrules/.*' --warnings-as-errors='*' 2>&1 | \
             tee clang-tidy-output.log
-
-      - name: Check for warnings
-        run: |
-          # Fail if there are actual warnings (not just "X warnings generated")
-          if grep -E '(warning:|error:)' clang-tidy-output.log | grep -v 'clang-tidy'; then
-            echo "::error::Clang-tidy found issues"
-            exit 1
-          fi
-          echo "✅ No clang-tidy warnings found"
 
       - name: Upload results
         if: failure()
