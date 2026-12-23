@@ -137,6 +137,18 @@ void appendText(std::string& key, std::string_view text) {
     key += text;
 }
 
+/// Append an integer value if it holds exactly type T.
+template<typename T>
+bool appendInteger(std::string& key, const std::any& value, char tag) {
+    const auto* number = std::any_cast<T>(&value);
+    if (number == nullptr) {
+        return false;
+    }
+    key += tag;
+    key += std::to_string(*number);
+    return true;
+}
+
 /// Append a parameter value with a type tag. Returns false if the value cannot
 /// be identified exactly, in which case the result must not be cached.
 bool appendValue(std::string& key, const std::any& value) {
@@ -144,17 +156,10 @@ bool appendValue(std::string& key, const std::any& value) {
         key += 'n';
         return true;
     }
-    const auto tryInteger = [&]<typename T>(char tag) {
-        if (const auto* v = std::any_cast<T>(&value)) {
-            key += tag;
-            key += std::to_string(*v);
-            return true;
-        }
-        return false;
-    };
-    if (tryInteger.operator()<int>('i') || tryInteger.operator()<unsigned int>('u') || tryInteger.operator()<long>('l')
-        || tryInteger.operator()<unsigned long>('m') || tryInteger.operator()<long long>('q')
-        || tryInteger.operator()<unsigned long long>('r') || tryInteger.operator()<bool>('b')) {
+    if (appendInteger<int>(key, value, 'i') || appendInteger<unsigned int>(key, value, 'u')
+        || appendInteger<long>(key, value, 'l') || appendInteger<unsigned long>(key, value, 'm')
+        || appendInteger<long long>(key, value, 'q') || appendInteger<unsigned long long>(key, value, 'r')
+        || appendInteger<bool>(key, value, 'b')) {
         return true;
     }
     // Floating-point values are identified by their bits: printing them with
