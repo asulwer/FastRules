@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame owns the workflow outright, so it cannot dangle.
 
 ### Fixed
+- **`SandboxGuard` can no longer be copied.** Destroying a copy removed the
+  sandbox while the original guard was still in scope.
+- `Rule`, `RuleContext` and `RuleVersionHistory` no longer declare move operations
+  that the compiler silently deleted. Moving one still copies it, as before.
+- **The clang-tidy CI job checks the code again**, with a pinned version. It could
+  previously pass when clang-tidy rejected its configuration and checked nothing.
 - **Cached rules no longer return another input's result.** The cache key now
   identifies numbers exactly, escapes strings and covers all integer types. Rules
   with a C++ object or pointer parameter run uncached, because its content cannot

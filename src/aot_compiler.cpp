@@ -45,7 +45,7 @@ std::string AotCompiler::compileToBytecode(const std::string& expression, lua_St
             lua,
             [](lua_State*, const void* data, size_t size, void* userdata) -> int {
                 auto* stream = static_cast<std::stringstream*>(userdata);
-                stream->write(static_cast<const char*>(data), size);
+                stream->write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
                 return 0;
             },
             &bytecodeStream, 0)

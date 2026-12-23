@@ -49,11 +49,11 @@ class RateLimiter {
     void configure(const Config& config);
 
     // Remove configuration for a rule
-    void remove(const std::string& ruleId);
+    void remove(const std::string& ruleName);
 
     // Get current metrics
-    [[nodiscard]] int getCurrentExecutionsPerSecond(const std::string& ruleId) const;
-    [[nodiscard]] int getCurrentExecutionsPerMinute(const std::string& ruleId) const;
+    [[nodiscard]] int getCurrentExecutionsPerSecond(const std::string& ruleName) const;
+    [[nodiscard]] int getCurrentExecutionsPerMinute(const std::string& ruleName) const;
 
     // Reset all counters
     void reset();

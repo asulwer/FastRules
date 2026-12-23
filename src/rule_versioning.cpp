@@ -332,6 +332,7 @@ Workflow RuleVersionManager::rollbackWorkflow(int workflowId, const std::string&
 std::vector<std::string> RuleVersionManager::getTrackedRuleIds() const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> result;
+    result.reserve(histories_.size());
     for (const auto& [id, _] : histories_) {
         result.push_back(id);
     }

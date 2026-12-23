@@ -85,6 +85,9 @@ class RuleException : public std::exception {
      */
     explicit RuleException(std::string msg) : message_(std::move(msg)) {}
 
+    /// @brief Destructor
+    ~RuleException() override = default;
+
     /// @brief Copy constructor
     RuleException(const RuleException&) = default;
 

@@ -89,7 +89,7 @@ static std::vector<RuleParameter> parse_params(const char* params_str) {
             params.emplace_back(key, std::string());
         } else {
             // Try integer
-            char* endptr;
+            char* endptr = nullptr;
             long ival = strtol(value_str.c_str(), &endptr, 10);
             if (*endptr == '\0') {
                 params.emplace_back(key, static_cast<int>(ival));
@@ -126,6 +126,16 @@ static std::string escape_field(const std::string& s) {
     return out;
 }
 
+// Copy a string into a malloc'd buffer the C caller releases with free().
+// Returns nullptr when out of memory.
+static char* to_c_string(const std::string& s) {
+    char* output = static_cast<char*>(std::malloc(s.length() + 1));
+    if (output) {
+        std::memcpy(output, s.c_str(), s.length() + 1);
+    }
+    return output;
+}
+
 // Format results as: "id:name:success[:error];..."
 // Fields that can contain arbitrary text are percent-encoded (see escape_field).
 static char* format_results(const std::vector<RuleResult>& results) {
@@ -146,16 +156,7 @@ static char* format_results(const std::vector<RuleResult>& results) {
         }
     }
 
-    std::string str = oss.str();
-    char* output = static_cast<char*>(std::malloc(str.length() + 1));
-    if (output) {
-#ifdef _WIN32
-        strcpy_s(output, str.length() + 1, str.c_str());
-#else
-        std::strcpy(output, str.c_str());
-#endif
-    }
-    return output;
+    return to_c_string(oss.str());
 }
 
 // ============================================================================
@@ -386,16 +387,10 @@ fastrules_error_t fastrules_add_typed_param(fastrules_engine_t engine, const cha
             pos = sep + 1;
         }
 
-        std::string result = oss.str();
-        *out_params = static_cast<char*>(std::malloc(result.length() + 1));
+        *out_params = to_c_string(oss.str());
         if (!*out_params) {
             return FASTRULES_ERROR_MEMORY;
         }
-#ifdef _WIN32
-        strcpy_s(*out_params, result.length() + 1, result.c_str());
-#else
-        std::strcpy(*out_params, result.c_str());
-#endif
 
         return FASTRULES_OK;
     } catch (const std::exception& e) {
@@ -493,7 +488,7 @@ struct FastRulesType {
 };
 
 struct FastRulesObject {
-    fastrules_type_t type;
+    fastrules_type_t type = nullptr;
     std::map<std::string, std::string> field_values; // field_name -> value_as_string
 };
 
@@ -607,16 +602,10 @@ fastrules_error_t fastrules_add_object_param(fastrules_engine_t engine, const ch
             oss << param_name << "." << field_name << "=" << value;
         }
 
-        std::string result = oss.str();
-        *out_params = static_cast<char*>(std::malloc(result.length() + 1));
+        *out_params = to_c_string(oss.str());
         if (!*out_params) {
             return FASTRULES_ERROR_MEMORY;
         }
-#ifdef _WIN32
-        strcpy_s(*out_params, result.length() + 1, result.c_str());
-#else
-        std::strcpy(*out_params, result.c_str());
-#endif
 
         return FASTRULES_OK;
     } catch (...) {

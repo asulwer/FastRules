@@ -31,6 +31,7 @@ typedef struct FastRulesWorkflow* fastrules_workflow_t;
 typedef struct FastRulesResult* fastrules_result_t;
 
 // Error codes
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): C header, C has no scoped enums.
 typedef enum {
     FASTRULES_OK = 0,
     FASTRULES_ERROR_NULL_PTR = -1,

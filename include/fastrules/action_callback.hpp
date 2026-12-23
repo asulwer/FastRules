@@ -82,10 +82,10 @@ class FASTRULES_API ActionCallbacks {
     ActionCallbacks& operator=(const ActionCallbacks&) = default;
 
     /// @brief Move constructor
-    ActionCallbacks(ActionCallbacks&&) = default;
+    ActionCallbacks(ActionCallbacks&&) noexcept = default;
 
     /// @brief Move assignment
-    ActionCallbacks& operator=(ActionCallbacks&&) = default;
+    ActionCallbacks& operator=(ActionCallbacks&&) noexcept = default;
 
     /**
      * @brief Register a callback handler

@@ -50,6 +50,9 @@ class WorkStealingThreadPool {
      */
     ~WorkStealingThreadPool();
 
+    WorkStealingThreadPool(const WorkStealingThreadPool&) = delete;
+    WorkStealingThreadPool& operator=(const WorkStealingThreadPool&) = delete;
+
     /**
      * @brief Enqueue task for execution
      *

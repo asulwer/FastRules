@@ -338,7 +338,7 @@ std::string luaNumber(double value) {
 }
 
 /// Accept `name`, `a.b.c` and `items[1]`; reject anything that could add code.
-const std::string& checkedParameter(const std::string& name) {
+std::string checkedParameter(const std::string& name) {
     static const std::regex path(R"([A-Za-z_]\w*(\.[A-Za-z_]\w*|\[\d+\])*)", std::regex::ECMAScript);
     if (!std::regex_match(name, path)) {
         throw RuleValidationException("Invalid parameter name for a rule predicate: '" + name + "'");
@@ -644,10 +644,14 @@ bool Rule::hasCircularDependency(const std::vector<std::reference_wrapper<const 
 
         // Move to next dependency
         auto depIt = ruleMap.find(current);
-        if (depIt == ruleMap.end() || !depIt->second->dependsOnRuleName.has_value()) {
+        if (depIt == ruleMap.end()) {
             break;
         }
-        auto nameIt = nameToId.find(depIt->second->dependsOnRuleName.value());
+        const auto& nextName = depIt->second->dependsOnRuleName;
+        if (!nextName.has_value()) {
+            break;
+        }
+        auto nameIt = nameToId.find(nextName.value());
         if (nameIt == nameToId.end()) {
             break;
         }
@@ -695,10 +699,14 @@ std::vector<Rule::Id> Rule::getDependencyChain(const std::vector<std::reference_
 
         // Move to next dependency
         auto ruleIt = ruleMap.find(current);
-        if (ruleIt == ruleMap.end() || !ruleIt->second->dependsOnRuleName.has_value()) {
+        if (ruleIt == ruleMap.end()) {
             break;
         }
-        auto nextNameIt = nameToId.find(ruleIt->second->dependsOnRuleName.value());
+        const auto& nextName = ruleIt->second->dependsOnRuleName;
+        if (!nextName.has_value()) {
+            break;
+        }
+        auto nextNameIt = nameToId.find(nextName.value());
         if (nextNameIt == nameToId.end()) {
             break;
         }
