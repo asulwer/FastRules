@@ -881,7 +881,7 @@ void LuaEngine::runWithCleanup(const std::vector<RuleParameter>& parameters,
 
     // The timeout hook can only stop Lua by raising a Lua error, which arrives
     // here as an ordinary failure. Report it as what it is.
-    if (deadline != nullptr && std::chrono::steady_clock::now() > *deadline) {
+    if (deadline != nullptr && timeout.has_value() && std::chrono::steady_clock::now() > *deadline) {
         throw RuleTimeoutException("Rule execution timed out after " + std::to_string(timeout->count()) + "ms");
     }
     if (error) {
