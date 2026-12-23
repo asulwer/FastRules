@@ -84,12 +84,14 @@ Executes the rule. Child rules run first. Parent only evaluates if all children 
 
 ```cpp
 struct RuleResult {
-    std::string ruleId;
+    std::string ruleName;
+    int ruleId = 0;
     bool success = false;
     bool skipped = false;
     std::optional<RuleException> exception;
     std::chrono::steady_clock::time_point executedAt;
     std::vector<RuleResult> childResults;
+    bool timedOut = false;
 
     [[nodiscard]] bool isSuccess() const noexcept;
 };

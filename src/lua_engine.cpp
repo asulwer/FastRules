@@ -847,6 +847,33 @@ bool LuaEngine::isCoroutine(int ref) const {
     return coroutineRegistry_.contains(ref);
 }
 
+void LuaEngine::runWithCleanup(const std::vector<RuleParameter>& parameters,
+                               const std::chrono::steady_clock::time_point* deadline,
+                               std::optional<std::chrono::milliseconds> timeout, const std::function<void()>& run) {
+    std::exception_ptr error;
+    try {
+        run();
+    } catch (...) {
+        error = std::current_exception();
+    }
+
+    // Clear object globals, also after an error: they point at caller data.
+    for (const auto& param : parameters) {
+        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
+            backend_->clearRegisteredTypeGlobal(param.name);
+        }
+    }
+
+    // The timeout hook can only stop Lua by raising a Lua error, which arrives
+    // here as an ordinary failure. Report it as what it is.
+    if (deadline != nullptr && std::chrono::steady_clock::now() > *deadline) {
+        throw RuleTimeoutException("Rule execution timed out after " + std::to_string(timeout->count()) + "ms");
+    }
+    if (error) {
+        std::rethrow_exception(error);
+    }
+}
+
 bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
                                    std::optional<std::chrono::milliseconds> timeout) {
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
@@ -883,21 +910,10 @@ bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& pa
     // With no timeout the guard simply restores whatever deadline was already
     // in effect, preserving an enclosing rule.s timeout across nested calls.
 
-    auto result = backend_->evaluate(backendId, pairs);
-
-    // Clear object globals
-    for (const auto& param : parameters) {
-        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
-            backend_->clearRegisteredTypeGlobal(param.name);
-        }
-    }
-
     // g_deadline is reset by DeadlineGuard destructor if set
-    if (hasTimeout) {
-        if (std::chrono::steady_clock::now() > deadline) {
-            throw RuleTimeoutException("Rule execution timed out after " + std::to_string(timeout->count()) + "ms");
-        }
-    }
+    std::unique_ptr<LuaValue> result;
+    runWithCleanup(parameters, hasTimeout ? &deadline : nullptr, timeout,
+                   [&] { result = backend_->evaluate(backendId, pairs); });
 
     if (!result) {
         throw RuleExecutionException("Expression evaluation returned null");
@@ -940,21 +956,9 @@ void LuaEngine::executeAction(int ref, const std::vector<RuleParameter>& paramet
     // With no timeout the guard simply restores whatever deadline was already
     // in effect, preserving an enclosing rule.s timeout across nested calls.
 
-    backend_->executeAction(backendId, pairs);
-
-    // Clear object globals
-    for (const auto& param : parameters) {
-        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
-            backend_->clearRegisteredTypeGlobal(param.name);
-        }
-    }
-
-    // g_deadline is reset by ScopeGuard destructor if set
-    if (hasTimeout) {
-        if (std::chrono::steady_clock::now() > deadline) {
-            throw RuleTimeoutException("Rule execution timed out after " + std::to_string(timeout->count()) + "ms");
-        }
-    }
+    // g_deadline is reset by DeadlineGuard destructor if set
+    runWithCleanup(parameters, hasTimeout ? &deadline : nullptr, timeout,
+                   [&] { backend_->executeAction(backendId, pairs); });
 }
 
 void LuaEngine::setGlobal(const std::string& name, const std::any& value) {

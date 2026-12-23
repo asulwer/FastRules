@@ -101,27 +101,71 @@ std::ofstream("rules.json") << json;
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `id` | int | Yes | Workflow identifier |
+| `id` | int | No | Workflow identifier (generated if missing) |
+| `name` | string | No | Human-readable name |
 | `description` | string | No | Human-readable description |
-| `rules` | array | Yes | List of rules |
-| `rules[].id` | int | Yes | Rule identifier |
-| `rules[].expression` | string | Yes | Lua expression |
+| `isActive` | bool | No | If false, the workflow returns no results (default true) |
+| `rules` | array | No | List of rules |
+| `rules[].id` | int | No | Rule identifier (generated if missing) |
+| `rules[].name` | string | No | Name that other rules use to depend on this one |
+| `rules[].description` | string | No | Human-readable description |
+| `rules[].expression` | string | No | Lua expression (passes if missing) |
 | `rules[].action` | string | No | Lua action executed on pass |
 | `rules[].priority` | int | No | Execution order (lower first) |
-| `rules[].active` | bool | No | Enabled/disabled (default true) |
-| `rules[].childRules` | array | No | Nested child rules |
-| `rules[].dependsOnRuleId` | int | No | Depends on another rule |
-| `rules[].timeoutMs` | int | No | Per-rule timeout |
-| `rules[].cacheDurationMs` | int | No | Cache duration |
+| `rules[].isActive` | bool | No | Enabled/disabled (default true) |
+| `rules[].childRules` | array | No | Nested child rules, with the same fields |
+| `rules[].dependsOnRuleName` | string | No | Name of the rule that must pass first |
+| `rules[].timeout` | int or string | No | Per-rule timeout: milliseconds, or `"500ms"`, `"5s"`, `"1m"` |
+| `rules[].cacheDuration` | int or string | No | Cache duration, written like `timeout` |
+
+An example with every rule field:
+
+```json
+{
+  "id": 1,
+  "name": "orders",
+  "description": "Order checks",
+  "isActive": true,
+  "rules": [
+    { "id": 1, "name": "adult", "expression": "age >= 18" },
+    {
+      "id": 2,
+      "name": "discount",
+      "description": "Loyalty discount",
+      "expression": "total > 100",
+      "action": "discount = 10",
+      "isActive": true,
+      "priority": 5,
+      "dependsOnRuleName": "adult",
+      "timeout": "500ms",
+      "cacheDuration": 60000,
+      "childRules": [
+        { "id": 3, "name": "has-items", "expression": "items > 0" }
+      ]
+    }
+  ]
+}
+```
 
 ## Error Handling
 
 ```cpp
 try {
     auto workflow = fastrules::JsonLoader::loadWorkflow(json);
-} catch (const fastrules::JsonParseException& e) {
+} catch (const nlohmann::json::parse_error& e) {
     std::cerr << "Invalid JSON: " << e.what() << "\n";
-} catch (const fastrules::RuleValidationException& e) {
+} catch (const fastrules::RuleException& e) {
     std::cerr << "Invalid rule: " << e.what() << "\n";
 }
 ```
+
+Loading is strict. A value of the wrong type and a field that does not exist both
+throw, for example:
+
+```text
+Rule 'adult': field 'isActive' must be true or false, but is "false"
+Rule 'adult': unknown field 'active' (known fields: id name description isActive ...)
+```
+
+Fields that start with `$` or `_` are ignored, so a file can hold a `"$schema"` or a
+`"_comment"`.

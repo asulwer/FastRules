@@ -11,7 +11,14 @@
 
 namespace fastrules {
 
-// JSON serialization/deserialization for workflows and rules
+/**
+ * JSON serialization/deserialization for workflows and rules.
+ *
+ * Loading is strict: a value of the wrong type and a field that does not exist
+ * both throw RuleException, naming the rule and the field. Fields that start
+ * with `$` or `_` are ignored, so files can carry comments. Text that is not
+ * JSON throws nlohmann::json::parse_error.
+ */
 class JsonLoader {
   public:
     // Load workflow from JSON string
@@ -36,9 +43,8 @@ class JsonLoader {
     [[nodiscard]] static nlohmann::json serializeRule(const Rule& rule);
 
   private:
-    // Depth-tracking implementations. childRules nesting is bounded so that
-    // hostile or malformed JSON cannot drive unbounded recursion.
-    [[nodiscard]] static std::shared_ptr<Rule> parseRuleAtDepth(const nlohmann::json& j, int depth);
+    // childRules nesting is bounded, also when loading, so that hostile or
+    // malformed input cannot drive unbounded recursion.
     [[nodiscard]] static nlohmann::json serializeRuleAtDepth(const Rule& rule, int depth);
 
   public:

@@ -28,25 +28,26 @@ int main() {
     LuaEngine engine;
 
     // Register C++ type for Lua access
-    engine.registerType<Customer>("Customer", {
-        {"name", offsetof(Customer, name), "string"},
-        {"age",  offsetof(Customer, age),  "int"},
-        {"balance", offsetof(Customer, balance), "double"}
+    engine.registerType<Customer>("Customer", [](auto& reg) {
+        reg.bind("name", &Customer::name);
+        reg.bind("age", &Customer::age);
+        reg.bind("balance", &Customer::balance);
     });
 
     // Parent rule: credit check (only runs if children pass)
     auto parent = Rule::create(1, "customer.balance >= minBalance")
+        .withName("credit-check")
         .withAction("approved = true")
         .build();
 
     // Child rules (execute first, bubble-up)
-    auto identity = Rule::create(2, "verified == true").build();
-    auto income   = Rule::create(3, "income >= minIncome").build();
+    auto identity = Rule::create(2, "verified == true").withName("identity").build();
+    auto income   = Rule::create(3, "income >= minIncome").withName("income").build();
     parent->childRules = {identity, income};
 
-    // Workflow with dependency: rule 1 only runs if signup passed
-    auto signup = Rule::create(4, "string.len(email) > 0 and age >= 13").build();
-    signup->dependsOnRuleId = parent->id;
+    // Workflow with dependency: signup only runs if the credit check passed
+    auto signup = Rule::create(4, "string.len(email) > 0 and age >= 13").withName("signup").build();
+    signup->dependsOnRuleName = parent->name;
 
     Workflow workflow;
     workflow.id = 1;
@@ -56,7 +57,8 @@ int main() {
 
     // Execute with MULTIPLE parameters
     std::vector<RuleParameter> params;
-    params.emplace_back("customer", Customer{"Alice", 30, 5000.0});
+    Customer customer{"Alice", 30, 5000.0};
+    params.emplace_back("customer", &customer);
     params.emplace_back("email",    std::string("alice@example.com"));
     params.emplace_back("age",      30);
     params.emplace_back("verified", true);
@@ -68,7 +70,7 @@ int main() {
 
     std::cout << "=== Results ===\n";
     for (const auto& r : results) {
-        std::cout << std::setw(25) << r.ruleId << "  "
+        std::cout << std::setw(25) << r.ruleName << "  "
                   << (r.isSuccess() ? "PASS" : "FAIL") << "\n";
     }
 
@@ -80,10 +82,10 @@ int main() {
 
 | Feature | Code |
 |---|---|
-| **Multiple parameters** | `params.emplace_back("age", 30); params.emplace_back("customer", Customer{...});` |
-| **Type registration** | `engine.registerType<Customer>("Customer", {...})` |
+| **Multiple parameters** | `params.emplace_back("age", 30); params.emplace_back("customer", &customer);` |
+| **Type registration** | `engine.registerType<Customer>("Customer", [](auto& reg) { ... })` |
 | **Child rules** | `parent->childRules = {identity, income}` |
-| **Dependencies** | `signup->dependsOnRuleId = parent->id` |
+| **Dependencies** | `signup->dependsOnRuleName = parent->name` |
 | **Config values** | `minBalance` and `minIncome` as regular parameters |
 | **Actions** | `"approved = true"` runs on Lua side |
 

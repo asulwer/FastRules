@@ -70,6 +70,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -500,6 +501,12 @@ class LuaEngine {
     [[nodiscard]] size_t getMemoryUsageKB();
 
   private:
+    /// Run compiled Lua, clear the registered objects among @p parameters even if
+    /// it fails, and report a missed @p deadline as RuleTimeoutException.
+    void runWithCleanup(const std::vector<RuleParameter>& parameters,
+                        const std::chrono::steady_clock::time_point* deadline,
+                        std::optional<std::chrono::milliseconds> timeout, const std::function<void()>& run);
+
     /**
      * @brief Memory usage query that assumes luaStateMutex_ is already held
      */

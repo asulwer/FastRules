@@ -37,89 +37,74 @@ cmake -B build -S . \
 target_link_libraries(your_target fastrules fastrules-db)
 ```
 
-## Loading a Workflow from Database
+## Loading and Saving a Workflow
 
 ```cpp
 #include <fastrules/db_repository.hpp>
 #include <fastrules.hpp>
 
+using namespace fastrules;
+
 int main() {
+    auto session = ext::DbConnectionFactory::create("sqlite3", "rules.db");
+    ext::DbWorkflowRepository workflows(session);  // creates the tables if needed
+
+    // Save: stores the workflow, its rules and their child rules
+    Workflow workflow;
+    workflow.id = 1;
+    workflow.name = "customer-validation";
+    workflow.rules = {Rule::create(1, "age >= 18").withName("adult").build()};
+    workflows.save(workflow);
+
+    // Load by ID; empty if there is no such workflow
+    auto loaded = workflows.findById(1);
+    if (!loaded.has_value()) {
+        return 1;
+    }
+
     LuaEngine engine;
-
-    // Connect to database
-    fastrules::DbRepository repo("sqlite3://rules.db");
-
-    // Load workflow by ID
-    auto workflow = repo.loadWorkflow("customer-validation");
-    workflow.compile(engine);
-
-    // Execute
     std::vector<RuleParameter> params;
     params.emplace_back("age", 25);
-    params.emplace_back("name", std::string("Alice"));
-
-    auto results = workflow.execute(engine, params);
+    auto results = loaded->execute(engine, params);
     return 0;
 }
 ```
 
-## Saving a Workflow to Database
-
-```cpp
-// Create workflow
-Workflow workflow;
-workflow.id = 1;
-workflow.description = "Validate new customers";
-// ... add rules ...
-
-// Save
-repo.saveWorkflow(workflow);
-```
+Rules belong to the database, not to one workflow: saving a workflow updates its rules
+for every workflow that uses them.
 
 ## Database Schema
 
-The extension creates two tables:
+| Table | Contents |
+|---|---|
+| `workflows` | Workflows |
+| `rules` | Top-level rules |
+| `rule_children` | Child rules at any depth, stored with their top-level rule |
+| `workflow_rules` | Which rules a workflow has, and in which order |
+| `rule_versions` | Rule history; `created_at` is in UTC |
 
-```sql
-CREATE TABLE workflows (
-    id INTEGER PRIMARY KEY,
-    description TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE rules (
-    id INTEGER PRIMARY KEY,
-    workflow_id INTEGER REFERENCES workflows(id),
-    expression TEXT NOT NULL,
-    action TEXT,
-    priority INTEGER DEFAULT 0,
-    active INTEGER DEFAULT 1,
-    depends_on_rule_id INTEGER,
-    timeout_ms INTEGER,
-    cache_duration_ms INTEGER
-);
-```
+Missing tables are created when a repository is constructed. See `createSchema()` in
+`db_repository.cpp` for the columns.
 
 ## Supported Backends
 
+Pass the backend name and its connection string to `DbConnectionFactory::create`:
+
 | Backend | Connection String | Notes |
 |---|---|---|
-| SQLite | `sqlite3://path/to/db.sqlite` | File-based, zero config |
-| PostgreSQL | `postgresql://user:pass@host/db` | Production recommended |
-| MySQL | `mysql://user:pass@host/db` | Widely supported |
-| ODBC | `odbc://DSN` | Windows/enterprise |
-| Oracle | `oracle://user:pass@host/service` | Enterprise |
+| `sqlite3` | `path/to/rules.db` | File-based, zero config |
+| `postgresql` | `dbname=rules host=localhost user=fastrules password=...` | Production recommended |
+| `mysql` | `db=rules user=fastrules password=...` | Widely supported |
+| `odbc` | `DSN=rules` | Windows/enterprise |
 
 ## Error Handling
 
 ```cpp
 try {
-    auto workflow = repo.loadWorkflow("customer-validation");
-} catch (const fastrules::DbConnectionException& e) {
-    std::cerr << "DB connection failed: " << e.what() << "\n";
-} catch (const fastrules::DbNotFoundException& e) {
-    std::cerr << "Workflow not found: " << e.what() << "\n";
+    auto session = ext::DbConnectionFactory::create("sqlite3", "rules.db");
+    auto workflow = ext::DbWorkflowRepository(session).findById(1);
+} catch (const soci::soci_error& e) {
+    std::cerr << "Database error: " << e.what() << "\n";
 }
 ```
 
