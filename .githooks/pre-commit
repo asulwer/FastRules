@@ -1,0 +1,77 @@
+#!/bin/sh
+# Builds FastRules and runs every test. The commit is refused if anything fails.
+# GitHub only repeats the tests on Linux. Enable once per clone:
+#   git config core.hooksPath .githooks
+#
+# What gets tested is a copy of the staged files, not the working folder, so a
+# file you forgot to stage makes the commit fail instead of slipping through.
+# The copy lives in build_hook/ and is updated in place: only the first run
+# builds everything. Delete build_hook/ to start over.
+
+say() { echo "pre-commit: $*"; }
+refuse() { say "$*, nothing was committed."; exit 1; }
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+work="$root/build_hook"
+mkdir -p "$work/src" || exit 1
+
+# Git points these variables at the commit in progress. Take the staged tree
+# from them, then clear them so that the build's own git calls are unaffected.
+tree=$(git write-tree) || refuse "the staged files could not be read"
+git_dir=$(git rev-parse --absolute-git-dir) || exit 1
+unset $(git rev-parse --local-env-vars)
+
+GIT_DIR="$git_dir" GIT_WORK_TREE="$work/src" GIT_INDEX_FILE="$work/index" \
+    git read-tree --reset -u "$tree" || refuse "the staged files could not be copied"
+
+# Use cmake and vcpkg from the environment, else the ones in Visual Studio.
+vcpkg=${VCPKG_ROOT:-}
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    vswhere="$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Visual Studio/Installer/vswhere.exe"
+    if [ -x "$vswhere" ]; then
+        vs=$(cygpath -u "$("$vswhere" -latest -products '*' -property installationPath | tr -d '\r')")
+        command -v cmake >/dev/null 2>&1 ||
+            PATH="$PATH:$vs/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin"
+        [ -n "$vcpkg" ] || vcpkg="$vs/VC/vcpkg"
+    fi
+    [ -z "$vcpkg" ] || vcpkg=$(cygpath -m "$vcpkg")
+    ;;
+esac
+command -v cmake >/dev/null 2>&1 || refuse "cmake was not found"
+
+set -- -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON \
+    -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+targets="fastrules_tests fastrules-json-tests fastrules-xml-tests"
+if [ -n "$vcpkg" ]; then
+    set -- "$@" "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" \
+        "-DVCPKG_MANIFEST_FEATURES=tests;json;xml;db"
+    targets="$targets fastrules-db-tests"
+else
+    say "vcpkg was not found, using system packages without the DB extension."
+    set -- "$@" -DFASTRULES_BUILD_DB=OFF
+fi
+
+# Always configure: that is what picks up new test files. Build only the test
+# programs: the extension examples all copy files into one folder, and fail at
+# random when built in parallel. A suite missing from this list fails in ctest.
+say "building..."
+{
+    cmake -S "$work/src" -B "$work/build" "$@" &&
+        cmake --build "$work/build" --config Release --parallel --target $targets
+} >"$work/build.log" 2>&1 || {
+    grep -E 'error|Error|FAILED' "$work/build.log" | head -40
+    say "full output: build_hook/build.log"
+    refuse "the build failed"
+}
+
+say "running all tests..."
+ctest --test-dir "$work/build" -C Release --parallel 4 --no-tests=error --timeout 300 \
+    --output-on-failure >"$work/test.log" 2>&1 || {
+    grep -vE '^\[[0-9-]+ ' "$work/test.log" | tail -80
+    say "full output: build_hook/test.log"
+    refuse "tests failed"
+}
+grep 'tests passed' "$work/test.log"
+say "all tests passed."

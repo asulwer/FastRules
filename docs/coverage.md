@@ -34,7 +34,7 @@ cmake --build build --target coverage
 ### Output
 
 - HTML report: `build/coverage/html/index.html`
-- Cobertura XML: `build/coverage/cobertura.xml` (for CI integration)
+- Cobertura XML: `build/coverage/cobertura.xml`
 
 ### Manual Run
 
@@ -78,27 +78,6 @@ cd build && ctest --output-on-failure
 lcov --capture --directory . --output-file coverage.info
 lcov --remove coverage.info '/usr/*' --output-file coverage.info
 lcov --list coverage.info
-```
-
-## CI Integration
-
-### GitHub Actions
-
-Add to `.github/workflows/ci.yml`:
-
-```yaml
-- name: Coverage (Windows)
-  if: matrix.os == 'windows-latest'
-  run: |
-    choco install opencppcoverage
-    cmake -B build -S . -DFASTRULES_BUILD_COVERAGE=ON
-    cmake --build build --config Debug
-    cmake --build build --target coverage
-  
-- name: Upload Coverage
-  uses: codecov/codecov-action@v3
-  with:
-    files: ./build/coverage/cobertura.xml
 ```
 
 ## Interpreting Results

@@ -118,6 +118,16 @@ private:
 - Add tests for new features
 - Ensure tests pass: `ctest --output-on-failure`
 
+Turn on the commit hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+It builds the staged files and runs every test before each commit, and refuses
+the commit if anything fails. The first run builds everything; later ones only
+rebuild what changed. GitHub repeats the tests on Linux, plain and with sanitizers.
+
 #### Commit Messages
 
 Use conventional commits format:
@@ -161,7 +171,7 @@ Fixes #456
 #### Pull Request Process
 
 1. **Before submitting:**
-   - Run tests: `ctest --output-on-failure`
+   - Make sure the commit hook is on: it runs all tests before each commit
    - Run examples to verify they still work
    - Update documentation if needed
    - Add yourself to CONTRIBUTORS.md (if it exists)

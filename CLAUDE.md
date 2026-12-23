@@ -29,7 +29,8 @@ extensions/          Optional persistence libraries, each its own CMake target:
   └── include/fastrules/repository.hpp   shared repository interface
 docs/                Jekyll/GitHub Pages docs (api/, advanced/, extensions/)
 cmake/               Config templates, CodeCoverage, copy_test_dlls helper
-.github/workflows/   CI: ci.yml, lint.yml, code-quality.yml, coverage.yml, release.yml
+.github/workflows/   CI: ci.yml, lint.yml, code-quality.yml, docs-check.yml, release.yml
+.githooks/           Commit hooks: build and run every test locally
 ```
 
 Each extension mirrors the core layout: `src/`, `include/fastrules/`, `tests/`,
@@ -151,12 +152,19 @@ or `... --test-case="*cache*"`.
   add a public header, add it there too.
 - **pre-commit** (`.pre-commit-config.yaml`): trailing-whitespace, EOF fixer,
   yaml/json checks, clang-format, cmake-format/cmake-lint, and cppcheck
-  (`--std=c++20 --enable=all`). Install with `pre-commit install`.
+  (`--std=c++20 --enable=all`). Run with `pre-commit run`; `pre-commit install`
+  does not work together with `core.hooksPath` (see Tests).
 - **Tests**: framework is **doctest** (not Catch2, despite Catch-style
   `TEST_CASE` syntax). `tests/test_main.cpp` owns the `main()` via
   `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN`. Use `CHECK`/`REQUIRE`/`CHECK_EQ`.
   Core tests are globbed (`tests/*.cpp`) — new files are picked up automatically.
   Every new feature must ship with tests.
+- **Tests run locally before each commit.** `.githooks/pre-commit` builds a copy of
+  the staged files in `build_hook/` and runs every suite before each commit.
+  Enable it once per clone with `git config core.hooksPath .githooks`. Never
+  bypass it with `--no-verify`. On GitHub, tests run only on Linux; do not add
+  other test runs there. A new test suite must also be added to `targets` in the
+  hook.
 
 ## Adding Things
 
@@ -173,12 +181,13 @@ or `... --test-case="*cache*"`.
 
 ## CI Expectations (what must stay green)
 
-CI (`.github/workflows/`) runs on push/PR to `main`:
-- **Windows** (MSVC) for both `lua54` and `luajit` backends, with extensions + DB.
-- **Ubuntu** (GCC) with extensions, DB off (no SOCI in apt).
+CI (`.github/workflows/`) runs on push/PR to `master`:
+- **Windows** (MSVC) for both `lua54` and `luajit` backends, with extensions + DB. Compiles the
+  tests but does not run them; the commit hook does.
+- **Ubuntu** (GCC) with extensions, DB off (no SOCI in apt). Runs the tests.
 - **Sanitizers**: TSan and ASan+UBSan on Ubuntu/Clang (extensions off).
-- **Conan** `test_package` with JSON+XML.
-- Separate workflows for lint, code-quality, and coverage (Codecov).
+- **Conan** package with JSON+XML.
+- Separate workflows for lint, code-quality and docs.
 
 Before pushing, ensure: tests pass, no new compiler warnings (treated seriously
 on GCC/Clang/MSVC `/W4`), clang-format clean, and `CHANGELOG.md` updated under

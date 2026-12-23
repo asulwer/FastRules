@@ -24,9 +24,6 @@ jobs:
           cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_EXTENSIONS=ON
           cmake --build build --config Release
 
-      - name: Test
-        run: cd build && ctest --output-on-failure
-
       - name: Generate changelog
         id: changelog
         run: |
