@@ -8,6 +8,8 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.24-2] - 2026-12-24
+
 ### Added
 - `FASTRULES_BUILD_JSON_EXT`, `FASTRULES_BUILD_XML_EXT` and `FASTRULES_BUILD_DB_EXT` can
   be set to `OFF` to leave out an extension.
