@@ -76,6 +76,23 @@ FetchContent_MakeAvailable(fastrules)
 target_link_libraries(your_app PRIVATE fastrules)
 ```
 
+**Installed package:** the [releases](https://github.com/asulwer/FastRules/releases) have
+an archive for Linux x64. `cmake --install build --prefix <folder>` creates the same from
+source on any system.
+
+```bash
+# The libraries that FastRules uses, on Ubuntu
+sudo apt install liblua5.4-dev libspdlog-dev nlohmann-json3-dev libpugixml-dev
+
+cmake -B build -S . -DCMAKE_PREFIX_PATH=/path/to/fastrules
+```
+
+```cmake
+# COMPONENTS are the extensions to use; leave them out for the core alone
+find_package(fastrules CONFIG REQUIRED COMPONENTS json xml)
+target_link_libraries(your_app PRIVATE fastrules::fastrules fastrules::json fastrules::xml)
+```
+
 ### Build Options
 
 | Option | Default | Description |

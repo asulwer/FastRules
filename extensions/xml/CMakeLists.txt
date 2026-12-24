@@ -18,6 +18,7 @@ add_library(fastrules-xml STATIC
     include/fastrules/xml_repository.hpp
     include/fastrules/xml_serialization.hpp
 )
+add_library(fastrules::xml ALIAS fastrules-xml)
 set_property(TARGET fastrules-xml PROPERTY FOLDER "Extensions/XML")
 
 # Organize headers in VS
@@ -28,9 +29,9 @@ source_group("Header Files" FILES
 )
 
 target_include_directories(fastrules-xml PUBLIC
-    include
-    ${FASTRULES_INCLUDE_DIR}
-    ${CMAKE_SOURCE_DIR}/extensions/include
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${FASTRULES_INCLUDE_DIR}>"
+    "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/extensions/include>"
 )
 
 target_link_libraries(fastrules-xml PUBLIC
@@ -61,8 +62,15 @@ endif()
 
 # Install
 include(GNUInstallDirs)
+set_target_properties(fastrules-xml PROPERTIES EXPORT_NAME xml)
 install(TARGETS fastrules-xml
+    EXPORT fastrules-xml-targets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(EXPORT fastrules-xml-targets
+    NAMESPACE fastrules::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
 )
 install(DIRECTORY include/fastrules
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

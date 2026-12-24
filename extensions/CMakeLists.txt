@@ -23,3 +23,9 @@ if(FASTRULES_BUILD_DB_EXT)
         message(WARNING "DB extension was requested but not built — SOCI not found. Skipping.")
     endif()
 endif()
+
+# The repository interface that the extensions share
+include(GNUInstallDirs)
+install(FILES include/fastrules/repository.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/fastrules
+)

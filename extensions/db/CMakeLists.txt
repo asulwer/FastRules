@@ -22,6 +22,7 @@ add_library(fastrules-db STATIC
     include/fastrules/db_bool.hpp
     include/fastrules/db_repository.hpp
 )
+add_library(fastrules::db ALIAS fastrules-db)
 set_property(TARGET fastrules-db PROPERTY FOLDER "Extensions/DB")
 
 # Organize headers in VS
@@ -31,10 +32,10 @@ source_group("Header Files" FILES
 )
 
 target_include_directories(fastrules-db PUBLIC
-    include
-    ${FASTRULES_INCLUDE_DIR}
-    ${CMAKE_SOURCE_DIR}/extensions/include
-    ${SOCI_INCLUDE_DIRS}
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${FASTRULES_INCLUDE_DIR}>"
+    "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/extensions/include>"
+    "$<BUILD_INTERFACE:${SOCI_INCLUDE_DIRS}>"
 )
 
 target_link_libraries(fastrules-db PUBLIC
@@ -54,7 +55,7 @@ else()
               "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/lib"
     )
     if(SOCI_SQLITE3_LIB)
-        target_link_libraries(fastrules-db PUBLIC ${SOCI_SQLITE3_LIB})
+        target_link_libraries(fastrules-db PUBLIC "$<BUILD_INTERFACE:${SOCI_SQLITE3_LIB}>")
     endif()
 endif()
 
@@ -81,8 +82,15 @@ endif()
 
 # Install
 include(GNUInstallDirs)
+set_target_properties(fastrules-db PROPERTIES EXPORT_NAME db)
 install(TARGETS fastrules-db
+    EXPORT fastrules-db-targets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(EXPORT fastrules-db-targets
+    NAMESPACE fastrules::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
 )
 install(DIRECTORY include/fastrules
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
