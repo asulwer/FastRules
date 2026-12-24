@@ -195,7 +195,7 @@ engine.resetState();
 
 **Error:**
 ```
-JsonLoaderException: Failed to parse JSON
+Rule 'age-check': unknown field 'active' (known fields: id name description isActive ...)
 ```
 
 **Check JSON format:**
@@ -208,7 +208,7 @@ JsonLoaderException: Failed to parse JSON
       "id": 1,
       "name": "age-check",
       "expression": "age >= 18",
-      "active": true
+      "isActive": true
     }
   ]
 }
@@ -217,7 +217,8 @@ JsonLoaderException: Failed to parse JSON
 **Common mistakes:**
 - Using single quotes: JSON requires double quotes
 - Trailing commas: ❌ `"age": 25,` before `}`
-- Missing required fields: `id` and `expression` are required
+- Misspelled fields: unknown fields are rejected, see the [JSON reference](extensions/json.md#json-schema-reference)
+- Wrong types: `"isActive": "true"` is a string, not a boolean
 
 ### Database connection fails
 

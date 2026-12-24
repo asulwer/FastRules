@@ -27,14 +27,22 @@ target_link_libraries(your_target fastrules fastrules-xml)
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<workflow id="1" description="Customer validation">
-    <rule id="1" priority="1">
-        <expression>age >= 18</expression>
-        <action>eligible = true</action>
-    </rule>
-    <rule id="2" priority="2">
-        <expression>string.len(name) > 0</expression>
-    </rule>
+<workflow id="1" name="customers" description="Customer validation">
+    <rules>
+        <rule id="1" name="adult" priority="1">
+            <expression>age >= 18</expression>
+            <action>eligible = true</action>
+        </rule>
+        <rule id="2" name="has-name" priority="2" timeout="500ms">
+            <expression>string.len(name) > 0</expression>
+            <dependsOnRuleName>adult</dependsOnRuleName>
+            <childRules>
+                <rule id="3" isActive="false">
+                    <expression>age &lt; 100</expression>
+                </rule>
+            </childRules>
+        </rule>
+    </rules>
 </workflow>
 ```
 
@@ -83,21 +91,34 @@ std::ofstream("rules.xml") << xml;
 | Element | Attribute | Required | Description |
 |---|---|---|---|
 | `workflow` | `id` | Yes | Workflow identifier (int) |
+| `workflow` | `name` | No | Name |
 | `workflow` | `description` | No | Description |
+| `workflow` | `isActive` | No | If false, the workflow returns no results (default true) |
+| `rules` | — | Yes | Contains the workflow's `rule` elements |
 | `rule` | `id` | Yes | Rule identifier (int) |
-| `rule` | `priority` | No | Execution order |
-| `rule` | `active` | No | `"true"` or `"false"` |
-| `expression` | — | Yes | Lua expression |
+| `rule` | `name` | No | Name that other rules use to depend on this one |
+| `rule` | `priority` | No | Execution order (lower first) |
+| `rule` | `isActive` | No | `true` or `false` (default true) |
+| `rule` | `timeout` | No | Milliseconds, or `500ms`, `5s`, `1m` |
+| `rule` | `cacheDuration` | No | Written like `timeout` |
+| `description` | — | No | Description of the rule |
+| `expression` | — | No | Lua expression (passes if missing) |
 | `action` | — | No | Lua action |
-| `childRules` | — | No | Nested rules |
-| `dependsOnRuleId` | — | No | Dependency rule ID (int) |
+| `dependsOnRuleName` | — | No | Name of the rule that must pass first |
+| `childRules` | — | No | Contains nested `rule` elements |
 
 ## Error Handling
 
 ```cpp
 try {
     auto workflow = fastrules::XmlLoader::loadWorkflow(xml);
-} catch (const fastrules::XmlParseException& e) {
+} catch (const fastrules::RuleException& e) {
+    std::cerr << "Invalid rule: " << e.what() << "\n";
+} catch (const std::runtime_error& e) {
     std::cerr << "Invalid XML: " << e.what() << "\n";
 }
 ```
+
+Loading is strict. A value that cannot be read, and an attribute or element that
+does not exist, throw a `RuleException` that names the rule and the field. Attributes
+with a namespace prefix, such as `xsi:schemaLocation`, are ignored.

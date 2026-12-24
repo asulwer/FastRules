@@ -12,20 +12,24 @@ namespace ext {
 /**
  * JSON file-based implementation of IRuleRepository.
  *
- * Stores rules in a single JSON file as an array:
+ * Stores rules in a single JSON file as an array. Child rules are stored inside
+ * their parent; findAll(), findById() and count() only look at the top level:
  * [
  *   {
- *     "id": "rule-1",
+ *     "id": 1,
+ *     "name": "adult",
  *     "expression": "age >= 18",
  *     "action": "eligible = true",
  *     "isActive": true,
  *     "priority": 0,
  *     "timeout": 100,
- *     "dependencyChain": [],
- *     "childRuleIds": [],
- *     "version": "1.0.0"
+ *     "dependsOn": "other-rule",
+ *     "childRules": [{"id": 2, "expression": "age ~= nil"}]
  *   }
  * ]
+ *
+ * The constructor throws std::runtime_error if the file exists but is not a JSON
+ * array. Reading a rule throws RuleException if it holds a bad value.
  */
 class JsonRuleRepository : public IRuleRepository {
   public:

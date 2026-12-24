@@ -900,6 +900,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     } catch (const RuleTimeoutException& ex) {
         log->error("Timeout in rule {}: {}", ruleName, ex.what());
         result.success = false;
+        result.timedOut = true;
         result.exception = RuleException(ex.what());
         context.setLastError(resultKey(), "Timeout: " + std::string(ex.what()));
         PerformanceCounters::instance().recordExecution(false, false, false, true, false);

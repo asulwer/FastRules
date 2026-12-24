@@ -11,13 +11,11 @@ nav_order: 2
 A single rule with a Lua expression and optional action.
 
 ```cpp
-auto rule = fastrules::Rule::create(
-    "adult-check",           // id
-    "age >= 18",             // expression (Lua)
-    true                     // isActive
-);
-rule->priority = 1;
-rule->action = "print('Adult verified')";
+auto rule = fastrules::Rule::create(1, "age >= 18")  // id, expression (Lua)
+    .withName("adult-check")
+    .withPriority(1)
+    .withAction("print('Adult verified')")
+    .build();
 ```
 
 ## Workflow
@@ -29,8 +27,8 @@ fastrules::Workflow workflow;
 workflow.id = 1;
 workflow.description = "Customer validation";
 
-auto rule1 = fastrules::Rule::create(1, "age >= 18", true);
-auto rule2 = fastrules::Rule::create(2, "#name > 0", true);
+auto rule1 = fastrules::Rule::create(1, "age >= 18").build();
+auto rule2 = fastrules::Rule::create(2, "#name > 0").build();
 
 workflow.rules = {rule1, rule2};
 workflow.compile(engine);
@@ -46,9 +44,9 @@ The core that compiles and executes Lua expressions.
 fastrules::LuaEngine engine;
 
 // Register custom types
-engine.registerType<Customer>("Customer", [](auto& ut) {
-    ut["age"] = &Customer::age;
-    ut["name"] = &Customer::name;
+engine.registerType<Customer>("Customer", [](auto& reg) {
+    reg.bind("age", &Customer::age);
+    reg.bind("name", &Customer::name);
 });
 
 // Register action callbacks
@@ -61,10 +59,14 @@ engine.registerAction("setProcessed", [](fastrules::LuaRef target, const auto& a
 
 ```cpp
 struct RuleResult {
-    std::string ruleId;
+    std::string ruleName;
+    int ruleId = 0;
     bool success = false;
-    std::optional<std::any> value;
-    std::optional<std::exception_ptr> exception;
+    bool skipped = false;                    // inactive, or a dependency failed
+    std::optional<RuleException> exception;  // why the rule failed
+    std::vector<RuleResult> childResults;
+    bool timedOut = false;                   // failed because of its timeout
+    // ...plus timing and metrics
 };
 ```
 
@@ -73,10 +75,9 @@ struct RuleResult {
 Parameters are passed as name-value pairs:
 
 ```cpp
-std::vector<fastrules::RuleParameter> params = {
-    {"age", std::any(25)},
-    {"name", std::any(std::string("Alice"))}
-};
+std::vector<fastrules::RuleParameter> params;
+params.emplace_back("age", 25);
+params.emplace_back("name", std::string("Alice"));
 ```
 
 For typed objects:
@@ -91,14 +92,15 @@ params.emplace_back("customer", &customer);
 Rules can depend on other rules:
 
 ```cpp
-auto child = fastrules::Rule::create(3, "true", true);
-child->dependsOnRuleId = 1;  // Runs after rule 1
+auto first = fastrules::Rule::create(1, "age >= 18").withName("adult").build();
+auto second = fastrules::Rule::create(2, "true").dependsOn("adult").build();  // Runs after "adult"
 ```
 
 ## Parallel Execution
 
 ```cpp
-fastrules::AsyncWorkflow async(engine, workflow);
-auto results = async.execute(params);
+fastrules::AsyncWorkflow async(std::move(workflow), 4);
+async.compile(engine);
+auto results = async.executeParallelAsync(engine, params);
 // Executes independent rules in parallel using thread-safe LuaEngine clones
 ```

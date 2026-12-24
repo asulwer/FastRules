@@ -1,3 +1,5 @@
+#include "rule_xml.hpp"
+
 #include <fastrules/xml_repository.hpp>
 
 #include <atomic>
@@ -51,6 +53,19 @@ void atomicReplace(const std::filesystem::path& tmp, const std::filesystem::path
     throw std::runtime_error("Failed to replace " + target.string() + " with " + tmp.string());
 }
 
+/// Open a store for reading, retrying briefly: another writer may be replacing
+/// the file at this moment (see atomicReplace).
+std::ifstream openForReading(const std::filesystem::path& path) {
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        std::ifstream file(path);
+        if (file.is_open()) {
+            return file;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    throw std::runtime_error("Cannot open " + path.string() + " for reading");
+}
+
 } // namespace
 
 // ============================================================================
@@ -86,24 +101,9 @@ void XmlRuleRepository::save(const Rule& rule) {
         child = next;
     }
 
-    // Add the rule
+    // Child rules are stored inside their parent. They used to be stored as
+    // separate rules, which lost the link and made them run on their own.
     ruleToXml(rule, root);
-
-    // Remove and add child rules
-    for (const auto& childRule : rule.childRules) {
-        if (childRule) {
-            // Remove any existing child rule with the same ID
-            for (auto child = root.child("rule"); child;) {
-                auto next = child.next_sibling("rule");
-                if (child.attribute("id").as_int() == childRule->id) {
-                    root.remove_child(child);
-                }
-                child = next;
-            }
-
-            ruleToXml(*childRule, root);
-        }
-    }
 
     // Writes are batched; persisted on flush() or destruction (same contract
     // as JsonRuleRepository).
@@ -189,15 +189,23 @@ void XmlRuleRepository::flush() {
 
 void XmlRuleRepository::load() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (std::filesystem::exists(filepath_)) {
-        std::ifstream file(filepath_);
-        if (file.is_open()) {
-            try {
-                doc_.load(file);
-            } catch (...) {
-                doc_.reset();
-            }
-        }
+    if (!std::filesystem::exists(filepath_)) {
+        return;
+    }
+    std::ifstream file = openForReading(filepath_);
+    if (file.peek() == std::ifstream::traits_type::eof()) {
+        return; // an empty file is an empty store
+    }
+    // Report a file that cannot be read. Treating it as empty would overwrite
+    // its content on the next save.
+    const auto result = doc_.load(file);
+    if (!result) {
+        throw std::runtime_error("XmlRuleRepository: " + filepath_.string()
+                                 + " is not valid XML: " + result.description());
+    }
+    // The root is absent when the store was written without any rules.
+    if (doc_.document_element() && !doc_.child("rules")) {
+        throw std::runtime_error("XmlRuleRepository: " + filepath_.string() + " must have a <rules> root element");
     }
 }
 
@@ -259,45 +267,18 @@ void XmlRuleRepository::ruleToXml(const Rule& rule, pugi::xml_node& parent) cons
     if (!rule.action.empty()) {
         node.append_child("action").text() = rule.action.c_str();
     }
+    if (!rule.childRules.empty()) {
+        auto children = node.append_child("childRules");
+        for (const auto& child : rule.childRules) {
+            if (child) {
+                ruleToXml(*child, children);
+            }
+        }
+    }
 }
 
 Rule XmlRuleRepository::xmlToRule(const pugi::xml_node& node) const {
-    Rule rule;
-
-    try {
-        rule.id = node.attribute("id").as_int(0);
-        if (node.attribute("name")) {
-            rule.name = node.attribute("name").as_string();
-        }
-        if (node.attribute("description")) {
-            rule.description = node.attribute("description").as_string();
-        }
-        rule.isActive = node.attribute("isActive").as_bool(true);
-        rule.priority = node.attribute("priority").as_int(0);
-        if (node.attribute("timeout")) {
-            rule.timeout = std::chrono::milliseconds(node.attribute("timeout").as_llong());
-        }
-        if (node.attribute("cacheDuration")) {
-            rule.cacheDuration = std::chrono::milliseconds(node.attribute("cacheDuration").as_llong());
-        }
-        if (node.attribute("dependsOn")) {
-            rule.dependsOnRuleName = node.attribute("dependsOn").as_string();
-        }
-
-        auto exprNode = node.child("expression");
-        if (exprNode) {
-            rule.expression = exprNode.text().as_string();
-        }
-
-        auto actionNode = node.child("action");
-        if (actionNode) {
-            rule.action = actionNode.text().as_string();
-        }
-    } catch (...) {
-        // Silently ignore any parse errors and return partially filled rule
-    }
-
-    return rule;
+    return *detail::readRule(node, detail::XmlRuleFormat::Repository);
 }
 
 } // namespace ext

@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `RuleResult::timedOut` tells a timeout from other failures (#22).
+
 ### Changed
+- **Loading JSON and XML is strict.** A value that cannot be read and a field that
+  does not exist throw `RuleException`, naming the rule and field. They used to be
+  ignored or replaced, so a misspelled `isActive` left a rule switched on. JSON
+  fields that start with `$` or `_` are ignored, for comments. XML durations accept
+  the same units as JSON (`500ms`, `5s`, `1m`) (#18).
+- `JsonRuleRepository` and `XmlRuleRepository` throw if their file exists but cannot
+  be read. They used to start empty and overwrite it on the next save (#18).
+- **Repositories store child rules inside their parent**, at any depth. The JSON and
+  XML repositories used to store direct children as separate rules, which then ran
+  on their own, so `findAll()`, `findById()` and `count()` no longer include them.
+  The database repository gets a new `rule_children` table; existing databases need
+  no migration (#21).
+- `DbWorkflowRepository::save` also saves the workflow's rules, not only links to
+  them (#21).
 - **Tests run locally before each commit.** Contributors enable the hook with
   `git config core.hooksPath .githooks`. GitHub repeats the tests on Linux only,
   plain and with sanitizers; the Windows test run and coverage job are gone.
@@ -34,6 +51,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame owns the workflow outright, so it cannot dangle.
 
 ### Fixed
+- **Rule version times no longer shift** by the UTC offset each time they are loaded,
+  and the database keeps a version's own time instead of the time of saving (#20).
+- **Timeouts are counted and reported as timeouts** instead of ordinary failures
+  (#22).
+- **`long`, `long long`, unsigned integers and `float` no longer become `nil`** when
+  passed to `LuaEngine::setGlobal` or to a coroutine. `LuaBackend::makeInt` now takes
+  a 64-bit integer.
+- Registered objects are removed from Lua after an expression or action fails, too.
+- Importing version histories keeps each version's `priority`.
+- The documentation no longer uses field names that do not exist (#19).
 - **`SandboxGuard` can no longer be copied.** Destroying a copy removed the
   sandbox while the original guard was still in scope.
 - `Rule`, `RuleContext` and `RuleVersionHistory` no longer declare move operations

@@ -11,24 +11,21 @@ namespace ext {
 /**
  * XML file-based implementation of IRuleRepository.
  *
- * Stores rules in XML format:
+ * Stores rules in XML format. Child rules are stored inside their parent;
+ * findAll(), findById() and count() only look at the top level:
  * <?xml version="1.0"?>
  * <rules>
- *   <rule id="rule-1" isActive="true" priority="0" timeout="100">
+ *   <rule id="1" name="adult" isActive="true" priority="0" timeout="100" dependsOn="other-rule">
  *     <expression>age >= 18</expression>
  *     <action>eligible = true</action>
- *     <version>1.0.0</version>
- *     <parameters>
- *       <param>age</param>
- *     </parameters>
- *     <dependencies>
- *       <dep>other-rule</dep>
- *     </dependencies>
  *     <childRules>
- *       <child>child-1</child>
+ *       <rule id="2"><expression>age ~= nil</expression></rule>
  *     </childRules>
  *   </rule>
  * </rules>
+ *
+ * The constructor throws std::runtime_error if the file exists but is not XML
+ * with a <rules> root. Reading a rule throws RuleException if it holds a bad value.
  */
 class XmlRuleRepository : public IRuleRepository {
   public:

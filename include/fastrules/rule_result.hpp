@@ -203,6 +203,14 @@ struct RuleResult {
      */
     std::vector<RuleResult> childResults;
 
+    /**
+     * @brief Whether this rule failed because it exceeded its timeout
+     *
+     * Only set on the rule that timed out itself. A parent that fails because
+     * a child timed out has this set in the child's entry of childResults.
+     */
+    bool timedOut = false;
+
     // ========================================================================
     // Query Methods
     // ========================================================================

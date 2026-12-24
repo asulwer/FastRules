@@ -62,6 +62,12 @@ class DbRuleRepository : public IRuleRepository {
     void insertRule(const Rule& rule);
     void updateRule(const Rule& rule);
 
+    /// Save a rule and its children; the caller holds the transaction.
+    void saveInTransaction(const Rule& rule);
+    void insertChildren(int rootId, const Rule& parent, int parentSeq, int& seq, int depth);
+    /// Add the stored children to a rule read by rowToRule().
+    void loadChildren(Rule& root);
+
     friend class DbWorkflowRepository;
 };
 

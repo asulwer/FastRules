@@ -1,3 +1,5 @@
+#include "rule_json.hpp"
+
 #include <fastrules/json_repository.hpp>
 
 #include <atomic>
@@ -50,6 +52,19 @@ void atomicReplace(const std::filesystem::path& tmp, const std::filesystem::path
     throw std::runtime_error("Failed to replace " + target.string() + " with " + tmp.string());
 }
 
+/// Open a store for reading, retrying briefly: another writer may be replacing
+/// the file at this moment (see atomicReplace).
+std::ifstream openForReading(const std::filesystem::path& path) {
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        std::ifstream file(path);
+        if (file.is_open()) {
+            return file;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    throw std::runtime_error("Cannot open " + path.string() + " for reading");
+}
+
 } // namespace
 
 // ============================================================================
@@ -86,14 +101,9 @@ void JsonRuleRepository::upsert(nlohmann::json&& item) {
 void JsonRuleRepository::save(const Rule& rule) {
     std::lock_guard<std::mutex> lock(mutex_);
 
+    // Child rules are stored inside their parent. They used to be stored as
+    // separate rules, which lost the link and made them run on their own.
     upsert(ruleToJson(rule));
-
-    // Save child rules
-    for (const auto& childRule : rule.childRules) {
-        if (childRule) {
-            upsert(ruleToJson(*childRule));
-        }
-    }
 
     // Writes are batched; persisted on flush() or destruction.
     dirty_ = true;
@@ -161,21 +171,19 @@ void JsonRuleRepository::load() {
     if (!std::filesystem::exists(filepath_)) {
         return;
     }
-    std::ifstream file(filepath_);
-    if (!file.is_open()) {
-        return;
+    std::ifstream file = openForReading(filepath_);
+    if (file.peek() == std::ifstream::traits_type::eof()) {
+        return; // an empty file is an empty store
     }
+    // Report a file that cannot be read. Treating it as empty would overwrite
+    // its content on the next save.
     try {
-        nlohmann::json parsed;
-        file >> parsed;
-        // Guard the shape as well as the syntax: a file holding valid JSON
-        // that is not an array (e.g. an object) would make every later
-        // push_back throw nlohmann::type_error.
-        if (parsed.is_array()) {
-            data_ = std::move(parsed);
-        }
-    } catch (const nlohmann::json::exception&) {
-        // Leave data_ as the empty array initialised above.
+        data_ = nlohmann::json::parse(file);
+    } catch (const nlohmann::json::exception& e) {
+        throw std::runtime_error("JsonRuleRepository: " + filepath_.string() + " is not valid JSON: " + e.what());
+    }
+    if (!data_.is_array()) {
+        throw std::runtime_error("JsonRuleRepository: " + filepath_.string() + " must contain a JSON array of rules");
     }
 }
 
@@ -223,50 +231,16 @@ nlohmann::json JsonRuleRepository::ruleToJson(const Rule& rule) const {
     if (rule.dependsOnRuleName) {
         j["dependsOn"] = *rule.dependsOnRuleName;
     }
+    for (const auto& child : rule.childRules) {
+        if (child) {
+            j["childRules"].push_back(ruleToJson(*child));
+        }
+    }
     return j;
 }
 
 Rule JsonRuleRepository::jsonToRule(const nlohmann::json& j) const {
-    Rule rule;
-
-    try {
-        if (j.is_object()) {
-            if (j.contains("id") && j["id"].is_number_integer()) {
-                rule.id = j["id"].get<int>();
-            }
-            if (j.contains("name") && j["name"].is_string()) {
-                rule.name = j["name"].get<std::string>();
-            }
-            if (j.contains("description") && j["description"].is_string()) {
-                rule.description = j["description"].get<std::string>();
-            }
-            if (j.contains("expression") && j["expression"].is_string()) {
-                rule.expression = j["expression"].get<std::string>();
-            }
-            if (j.contains("action") && j["action"].is_string()) {
-                rule.action = j["action"].get<std::string>();
-            }
-            if (j.contains("isActive") && j["isActive"].is_boolean()) {
-                rule.isActive = j["isActive"].get<bool>();
-            }
-            if (j.contains("priority") && j["priority"].is_number_integer()) {
-                rule.priority = j["priority"].get<int>();
-            }
-            if (j.contains("timeout") && j["timeout"].is_number_integer()) {
-                rule.timeout = std::chrono::milliseconds(j["timeout"].get<int>());
-            }
-            if (j.contains("cacheDuration") && j["cacheDuration"].is_number_integer()) {
-                rule.cacheDuration = std::chrono::milliseconds(j["cacheDuration"].get<long long>());
-            }
-            if (j.contains("dependsOn") && j["dependsOn"].is_string()) {
-                rule.dependsOnRuleName = j["dependsOn"].get<std::string>();
-            }
-        }
-    } catch (...) {
-        // Silently ignore any parse errors and return partially filled rule
-    }
-
-    return rule;
+    return *detail::readRule(j, detail::JsonRuleFormat::Repository);
 }
 
 } // namespace ext

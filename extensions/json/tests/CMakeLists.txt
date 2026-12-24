@@ -6,8 +6,13 @@ add_executable(fastrules-json-tests
     test_json_loader.cpp
     test_json_xml_roundtrip.cpp
     test_json_repository_extended.cpp
+    test_strict_loading.cpp
+    test_child_rules_and_versions.cpp
 )
 set_property(TARGET fastrules-json-tests PROPERTY FOLDER "Extensions/JSON/Tests")
+
+# The tests load the rule files shown in docs/ and shipped as examples.
+target_compile_definitions(fastrules-json-tests PRIVATE FASTRULES_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 target_link_libraries(fastrules-json-tests PRIVATE
     fastrules-json

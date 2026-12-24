@@ -1,41 +1,12 @@
+#include <fastrules/detail/parse_value.hpp>
 #include <fastrules/xml_loader.hpp>
 #include <fastrules/xml_serialization.hpp>
-#include <iomanip>
 #include <pugixml.hpp>
 #include <sstream>
 #include <stdexcept>
 
 namespace fastrules {
 namespace ext {
-
-// ============================================================================
-// Helper: time point to/from ISO-8601 string
-// ============================================================================
-
-static std::string timePointToString(std::chrono::system_clock::time_point tp) {
-    auto time_t = std::chrono::system_clock::to_time_t(tp);
-    std::stringstream ss;
-#ifdef _WIN32
-    std::tm tm_buf{};
-    gmtime_s(&tm_buf, &time_t);
-    ss << std::put_time(&tm_buf, "%Y-%m-%dT%H:%M:%SZ");
-#else
-    std::tm tm_buf{};
-    gmtime_r(&time_t, &tm_buf);
-    ss << std::put_time(&tm_buf, "%Y-%m-%dT%H:%M:%SZ");
-#endif
-    return ss.str();
-}
-
-static std::chrono::system_clock::time_point parseIsoTime(const std::string& str) {
-    std::tm tm = {};
-    std::stringstream ss(str);
-    ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%SZ");
-    if (ss.fail()) {
-        return std::chrono::system_clock::now();
-    }
-    return std::chrono::system_clock::from_time_t(std::mktime(&tm));
-}
 
 // ============================================================================
 // Helper: append text child
@@ -90,7 +61,7 @@ std::string XmlSerialization::serialize(const RuleVersionHistory& history) {
         appendTextChild(ver, "action", v.action);
         appendTextChild(ver, "priority", v.priority);
         appendTextChild(ver, "isActive", v.isActive);
-        appendTextChild(ver, "createdAt", timePointToString(v.createdAt));
+        appendTextChild(ver, "createdAt", detail::formatUtc(v.createdAt));
         appendTextChild(ver, "author", v.author);
         appendTextChild(ver, "changeSummary", v.changeSummary);
         appendTextChild(ver, "parentVersionId", v.parentVersionId);
@@ -130,7 +101,11 @@ std::optional<RuleVersionHistory> XmlSerialization::deserializeRuleVersionHistor
 
             auto createdAtStr = ver.child("createdAt").text().as_string("");
             if (createdAtStr != nullptr && createdAtStr[0] != '\0') {
-                v.createdAt = parseIsoTime(createdAtStr);
+                const auto createdAt = detail::parseUtc(createdAtStr);
+                if (!createdAt.has_value()) {
+                    return std::nullopt;
+                }
+                v.createdAt = *createdAt;
             } else {
                 v.createdAt = std::chrono::system_clock::now();
             }
@@ -151,7 +126,7 @@ std::optional<RuleVersionHistory> XmlSerialization::deserializeRuleVersionHistor
 std::string XmlSerialization::serialize(const RuleVersionManager& manager) {
     pugi::xml_document doc;
     auto root = doc.append_child("ruleVersionManager");
-    root.append_attribute("exportDate").set_value(timePointToString(std::chrono::system_clock::now()).c_str());
+    root.append_attribute("exportDate").set_value(detail::formatUtc(std::chrono::system_clock::now()).c_str());
 
     auto historiesNode = root.append_child("histories");
     for (const auto& ruleId : manager.getTrackedRuleIds()) {
@@ -209,6 +184,7 @@ void XmlSerialization::deserialize(RuleVersionManager& manager, const std::strin
                     rule.id = std::stoi(ver.ruleName);
                     rule.expression = ver.expression;
                     rule.action = ver.action;
+                    rule.priority = ver.priority;
                     rule.isActive = ver.isActive;
                     manager.snapshotRule(rule, ver.author, ver.changeSummary);
                 }

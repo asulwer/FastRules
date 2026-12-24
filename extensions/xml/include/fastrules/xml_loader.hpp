@@ -8,7 +8,14 @@
 
 namespace fastrules {
 
-// XML serialization/deserialization for workflows and rules
+/**
+ * XML serialization/deserialization for workflows and rules.
+ *
+ * Loading is strict: a value that cannot be read, and an attribute or element
+ * that does not exist, throw RuleException, naming the rule and the field.
+ * Attributes with a namespace prefix are ignored. Text that is not XML, or has
+ * the wrong root element, throws std::runtime_error.
+ */
 class XmlLoader {
   public:
     // Load workflow from XML string

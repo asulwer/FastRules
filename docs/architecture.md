@@ -25,7 +25,7 @@ FastRules replaces RoslynRules' Roslyn C# compilation with **embedded Lua** for 
 │  ┌───────────────────────────────────────────────────────┐  │
 │  │                    Rule                              │  │
 │  │  id, expression, action, priority, timeout          │  │
-│  │  isActive, parameterNames, dependsOnRuleId            │  │
+│  │  isActive, cacheDuration, dependsOnRuleName         │  │
 │  └───────────────────────────────────────────────────────┘  │
 │  ┌───────────────────────────────────────────────────────┐  │
 │  │                   LuaEngine                          │  │
