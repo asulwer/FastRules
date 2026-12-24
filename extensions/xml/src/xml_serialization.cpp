@@ -252,6 +252,7 @@ std::string XmlSerialization::serialize(const PerformanceCounters& counters) {
     appendTextChild(root, "totalRulesCached", static_cast<long long>(c.totalRulesCached.load()));
     appendTextChild(root, "totalRulesTimedOut", static_cast<long long>(c.totalRulesTimedOut.load()));
     appendTextChild(root, "totalRulesRateLimited", static_cast<long long>(c.totalRulesRateLimited.load()));
+    appendTextChild(root, "totalRulesCancelled", static_cast<long long>(c.totalRulesCancelled.load()));
     appendTextChild(root, "totalCompileCount", static_cast<long long>(c.totalCompileCount.load()));
     appendTextChild(root, "totalCompileFailures", static_cast<long long>(c.totalCompileFailures.load()));
     appendTextChild(root, "totalExecutionTimeNs", static_cast<long long>(c.totalExecutionTimeNs.load()));

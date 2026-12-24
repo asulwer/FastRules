@@ -50,40 +50,62 @@ Compiles all rules. Calls `validate()` first if not already validated.
 
 ```cpp
 std::vector<RuleResult> execute(
-    LuaEngine& engine, 
-    const std::vector<RuleParameter>& parameters = {});
-```
-
-Executes rules in priority order, respecting dependencies.
-
-Rules with `dependsOnRuleName` only run if the dependency succeeded. This also
-applies to child rules, whose parent fails if the dependency does.
-
-A workflow with `isActive = false` returns no results.
-
-**Returns:** Vector of results for active rules (skipped rules omitted).
-
-### executeStreaming
-
-```cpp
-void executeStreaming(
     LuaEngine& engine,
     const std::vector<RuleParameter>& parameters,
-    std::function<void(const RuleResult&)> onResult);
+    const std::stop_token& stopToken = {});
 ```
 
-Executes rules and calls `onResult` for each result as it completes.
+Executes the rules one at a time, in dependency and then priority order.
 
-### executeParallelAsync
+**Returns:** One result per active rule. A rule whose dependency did not succeed is not
+run, and its result has `skipped = true`. This also applies to child rules, whose parent
+then fails. Inactive rules are left out, and a workflow with `isActive = false` returns
+no results.
+
+### Other ways to execute
+
+All of these return the same results in the same order as `execute`, and accept the same
+`stopToken`:
+
+| Method | Use |
+|---|---|
+| `executeParallel(engine, parameters)` | Runs independent rules at the same time |
+| `executeAdaptive(engine, parameters)` | Chooses between the two by number of rules |
+| `executeAsync(engine, parameters)` | Returns a `std::future` with the results |
+| `executePooled(parameters)` | Safe to call from several threads at once; uses the workflow's own engines, so compile it first |
+| `executeStreaming(engine, parameters)` | Returns a `StreamingResult` that runs each rule as you iterate over it |
+| `executeWithTrace(engine, parameters, tracer)` | Records what happened in an `ExecutionTracer` |
+
+### executeRule
 
 ```cpp
-std::future<std::vector<RuleResult>> executeParallelAsync(
+RuleResult executeRule(
     LuaEngine& engine,
+    int ruleId,
     const std::vector<RuleParameter>& parameters,
-    std::size_t maxConcurrent = std::thread::hardware_concurrency());
+    const std::stop_token& stopToken = {});
 ```
 
-Executes rules in parallel up to `maxConcurrent` threads.
+Executes one rule. Its child rules run as part of it, and the rules that it or its
+children depend on run first. No other rules run. The id can also be that of a child
+rule; its parent is then not checked.
+
+Throws `RuleValidationException` if no rule, or more than one, has this id.
+
+## Cancelling a run
+
+```cpp
+std::stop_source source;
+auto future = workflow.executeAsync(engine, parameters, source.get_token());
+source.request_stop();  // from any thread
+auto results = future.get();
+```
+
+The rule in progress stops, also in the middle of Lua code, and its result has
+`cancelled = true`. Rules that had not started have `skipped = true` as well. Cancelled
+rules are not cached, and count as `totalRulesCancelled` instead of as failed.
+
+A C++ callback called from Lua cannot be interrupted. The run stops after it returns.
 
 ## Builder
 
@@ -111,7 +133,7 @@ auto workflow = fastrules::JsonLoader::loadWorkflow(jsonString);
 auto workflow = fastrules::XmlLoader::loadWorkflow(xmlString);
 
 // DB — requires fastrules-db
-auto workflow = repo.loadWorkflow("workflow-id");
+auto workflow = fastrules::ext::DbWorkflowRepository(session).findById(1);  // std::optional
 ```
 
 Core `Workflow` has no `fromJson()` or `toJson()` methods.

@@ -83,6 +83,12 @@ void PerformanceCounters::recordExecution(bool success, bool skipped, bool cache
         counters_.totalRulesRateLimited.fetch_add(1);
 }
 
+/// Record a rule that was stopped while running. Neither a success nor a failure.
+void PerformanceCounters::recordCancellation() {
+    counters_.totalRulesExecuted.fetch_add(1);
+    counters_.totalRulesCancelled.fetch_add(1);
+}
+
 /**
  * @brief Record a compilation event
  *
@@ -140,6 +146,7 @@ void PerformanceCounters::reset() {
     counters_.totalRulesCached.store(0);
     counters_.totalRulesTimedOut.store(0);
     counters_.totalRulesRateLimited.store(0);
+    counters_.totalRulesCancelled.store(0);
     counters_.totalCompileCount.store(0);
     counters_.totalCompileFailures.store(0);
     counters_.totalExecutionTimeNs.store(0);

@@ -92,6 +92,7 @@ struct RuleResult {
     std::chrono::steady_clock::time_point executedAt;
     std::vector<RuleResult> childResults;
     bool timedOut = false;
+    bool cancelled = false;
 
     [[nodiscard]] bool isSuccess() const noexcept;
 };

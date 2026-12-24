@@ -69,6 +69,12 @@
 /// @brief Workflow orchestration - ordered rule execution with dependencies
 #include "fastrules/workflow.hpp"
 
+/// @brief Replacing a workflow's rules from a file while the app is running
+#include "fastrules/workflow_reloader.hpp"
+
+/// @brief Rules with placeholders
+#include "fastrules/rule_template.hpp"
+
 // ============================================================================
 // Lua Engine & Scripting
 // ============================================================================

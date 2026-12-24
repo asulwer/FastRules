@@ -8,9 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `Workflow::executeRule` runs a single rule by id, with its child rules and the rules
+  it depends on (#26).
+- **Cancellation:** every execution method accepts a `std::stop_token`, which also
+  stops Lua code that is running. `RuleResult::cancelled` marks the affected rules
+  (#27).
+- **Hot reload:** `WorkflowReloader` replaces a workflow when its file changes, and
+  keeps the current rules if the new file has an error (#28).
+- **Rule templates:** `RuleTemplate` creates variations of a rule from placeholders
+  such as `{entity}.age >= {minAge}` (#29).
+- `Workflow::executePooled` can be called from several threads at once.
 - `RuleResult::timedOut` tells a timeout from other failures (#22).
 
 ### Changed
+- **All execution methods return the same results in the same order.** A rule whose
+  dependency did not succeed is returned with `skipped = true`; `execute` used to leave
+  it out, and `executeParallel` reported a failure. `AsyncWorkflow` no longer returns
+  inactive rules, which it marked as successful (#23).
+- The order of the rules is worked out once and reused until a rule changes (#25).
 - **Loading JSON and XML is strict.** A value that cannot be read and a field that
   does not exist throw `RuleException`, naming the rule and field. They used to be
   ignored or replaced, so a misspelled `isActive` left a rule switched on. JSON
@@ -51,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame owns the workflow outright, so it cannot dangle.
 
 ### Fixed
+- **Lua code that catches errors in a loop can no longer outlast its timeout.** `pcall`
+  in a loop swallowed the timeout every time, so the rule never ended.
+- `Workflow::toGraph` escapes quotes and writes valid attributes for inactive rules
+  (#24).
 - **Rule version times no longer shift** by the UTC offset each time they are loaded,
   and the database keeps a version's own time instead of the time of saving (#20).
 - **Timeouts are counted and reported as timeouts** instead of ordinary failures

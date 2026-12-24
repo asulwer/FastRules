@@ -180,6 +180,7 @@ std::string JsonSerialization::serialize(const PerformanceCounters& counters) {
     j["totalRulesCached"] = c.totalRulesCached.load();
     j["totalRulesTimedOut"] = c.totalRulesTimedOut.load();
     j["totalRulesRateLimited"] = c.totalRulesRateLimited.load();
+    j["totalRulesCancelled"] = c.totalRulesCancelled.load();
     j["totalCompileCount"] = c.totalCompileCount.load();
     j["totalCompileFailures"] = c.totalCompileFailures.load();
     j["totalExecutionTimeNs"] = c.totalExecutionTimeNs.load();
