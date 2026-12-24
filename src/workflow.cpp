@@ -86,8 +86,8 @@ struct Workflow::ExecutionPlan {
     std::unordered_map<int, Location> byId; ///< Also keeps every rule alive, so that addresses stay unique
     std::vector<Entry> entries;             ///< All rules, each parent before its children
 
-    void add(const std::vector<std::shared_ptr<Rule>>& rules, const std::shared_ptr<Rule>& parent) {
-        for (const auto& rule : rules) {
+    void add(const std::vector<std::shared_ptr<Rule>>& ruleList, const std::shared_ptr<Rule>& parent) {
+        for (const auto& rule : ruleList) {
             entries.push_back(
                 {rule.get(), rule->id, rule->priority, rule->childRules.size(), rule->name, rule->dependsOnRuleName});
             const auto [it, inserted] = byId.try_emplace(rule->id, Location{rule, parent});
@@ -100,10 +100,10 @@ struct Workflow::ExecutionPlan {
         }
     }
 
-    /// Whether the rules are still the ones this plan was made for. `rules` and
-    /// the members of Rule are public, so an edit cannot announce itself.
-    [[nodiscard]] bool matches(const std::vector<std::shared_ptr<Rule>>& rules, std::size_t& position) const {
-        return std::all_of(rules.begin(), rules.end(), [&](const auto& rule) {
+    /// Whether the rules are still the ones this plan was made for. Workflow::rules
+    /// and the members of Rule are public, so an edit cannot announce itself.
+    [[nodiscard]] bool matches(const std::vector<std::shared_ptr<Rule>>& ruleList, std::size_t& position) const {
+        return std::all_of(ruleList.begin(), ruleList.end(), [&](const auto& rule) {
             if (position >= entries.size()) {
                 return false;
             }

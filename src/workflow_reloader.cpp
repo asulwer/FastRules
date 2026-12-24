@@ -109,14 +109,12 @@ void WorkflowReloader::stopWatching() {
 }
 
 void WorkflowReloader::watchLoop(const std::stop_token& stopToken, std::chrono::milliseconds interval) {
-    std::mutex mutex;
-    std::condition_variable_any wake;
-    std::unique_lock<std::mutex> lock(mutex);
+    std::unique_lock<std::mutex> lock(watchMutex_);
     std::optional<FileState> previous = fileState();
     bool missingReported = false;
 
     while (!stopToken.stop_requested()) {
-        wake.wait_for(lock, stopToken, interval, [] { return false; });
+        wake_.wait_for(lock, stopToken, interval, [] { return false; });
         if (stopToken.stop_requested()) {
             return;
         }

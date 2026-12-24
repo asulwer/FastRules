@@ -132,6 +132,9 @@ class WorkflowReloader {
     mutable std::mutex currentMutex_;
     std::shared_ptr<Workflow> current_;
 
+    std::mutex watchMutex_; ///< Only for waiting on wake_; a stop request ends the wait
+    std::condition_variable_any wake_;
+
     std::jthread watcher_; ///< Last, so that it stops before the rest is destroyed
 };
 
