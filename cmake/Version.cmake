@@ -10,9 +10,6 @@
 #   1. FASTRULES_VERSION, as a CMake or environment variable
 #   2. the time of the current commit
 #   3. SOURCE_DATE_EPOCH if set, else the current time (source without git history)
-#
-# conanfile.py repeats steps 1 and 2, because Conan needs the version before CMake
-# runs. It passes its result on as FASTRULES_VERSION.
 
 function(fastrules_get_project_version source_dir result)
     set(version "${FASTRULES_VERSION}")

@@ -58,12 +58,6 @@ cmake --build build --parallel $(sysctl -n hw.ncpu)
 vcpkg install fastrules
 ```
 
-**Conan:**
-```bash
-# From a clone of the repository; the package is not on ConanCenter
-conan create . --build=missing
-```
-
 **CMake FetchContent:**
 ```cmake
 include(FetchContent)

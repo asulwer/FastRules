@@ -94,13 +94,13 @@ is present): `lua` (≥5.4.6), `spdlog`, plus per-feature `doctest`, `nlohmann-j
 |---|---|
 | `FASTRULES_BUILD_TESTS` | Build `fastrules_tests` (doctest) |
 | `FASTRULES_BUILD_EXAMPLES` | Build the examples |
-| `FASTRULES_BUILD_EXTENSIONS` | Build JSON + XML + DB extensions (all together) |
+| `FASTRULES_BUILD_EXTENSIONS` | Build JSON + XML + DB extensions (turn one off with e.g. `FASTRULES_BUILD_DB_EXT=OFF`) |
 | `FASTRULES_BUILD_STRESS_TESTS` | Build `stress/` |
 | `FASTRULES_BUILD_COVERAGE` | Coverage instrumentation (MSVC: OpenCppCoverage) |
 | `FASTRULES_BUILD_SHARED` | Build shared lib (DLL/.so/.dylib) instead of static |
 
 Note: enabling `FASTRULES_BUILD_EXTENSIONS` turns on JSON, XML **and** DB
-(`FASTRULES_BUILD_*_EXT` are derived from it). CI passes `-DFASTRULES_BUILD_DB=OFF`
+(`FASTRULES_BUILD_*_EXT` default to it). CI passes `-DFASTRULES_BUILD_DB=OFF`
 on Ubuntu because SOCI isn't in apt.
 
 ### Typical commands
@@ -174,8 +174,8 @@ or `... --test-case="*cache*"`.
   (links `fastrules` automatically).
 - **New extension**: create `extensions/<name>/{src,include/fastrules,tests}/`
   with its own `CMakeLists.txt`, `add_subdirectory` it from
-  `extensions/CMakeLists.txt`, and add a vcpkg feature in `vcpkg.json` plus a
-  Conan option in `conanfile.py`. Guideline: extensions **only add** to the API,
+  `extensions/CMakeLists.txt`, and add a vcpkg feature in `vcpkg.json`.
+  Guideline: extensions **only add** to the API,
   never modify core; keep extension version in lockstep with core. See
   `extensions/README.md` and `extensions/IMPLEMENTATION.md`.
 
@@ -186,7 +186,6 @@ CI (`.github/workflows/`) runs on push/PR to `master`:
   tests but does not run them; the commit hook does.
 - **Ubuntu** (GCC) with extensions, DB off (no SOCI in apt). Runs the tests.
 - **Sanitizers**: TSan and ASan+UBSan on Ubuntu/Clang (extensions off).
-- **Conan** package with JSON+XML.
 - Separate workflows for lint, code-quality and docs.
 
 Before pushing, ensure: tests pass, no new compiler warnings (treated seriously

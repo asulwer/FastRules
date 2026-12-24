@@ -75,16 +75,15 @@ option(FASTRULES_BUILD_SHARED "Build as shared library (DLL/SO/Dylib)" OFF)
 # LuaBridge3 backend only
 set(FASTRULES_LUA_BACKEND "luabridge3" CACHE STRING "Lua binding backend")
 
-# When extensions are enabled, all three are built together.
-if(FASTRULES_BUILD_EXTENSIONS)
-    set(FASTRULES_BUILD_JSON_EXT ON)
-    set(FASTRULES_BUILD_XML_EXT ON)
-    set(FASTRULES_BUILD_DB_EXT ON)
-else()
-    set(FASTRULES_BUILD_JSON_EXT OFF)
-    set(FASTRULES_BUILD_XML_EXT OFF)
-    set(FASTRULES_BUILD_DB_EXT OFF)
-endif()
+# When extensions are enabled, all three are built, unless one is turned off:
+# -DFASTRULES_BUILD_XML_EXT=OFF
+foreach(_extension JSON XML DB)
+    if(NOT FASTRULES_BUILD_EXTENSIONS)
+        set(FASTRULES_BUILD_${_extension}_EXT OFF)
+    elseif(NOT DEFINED FASTRULES_BUILD_${_extension}_EXT)
+        set(FASTRULES_BUILD_${_extension}_EXT ON)
+    endif()
+endforeach()
 
 # Collect requested vcpkg features based on build options.
 # NOTE: VCPKG_MANIFEST_FEATURES must be set as a CMake cache variable (e.g. via
@@ -115,8 +114,8 @@ FetchContent_Declare(
     GIT_PROGRESS TRUE
 )
 
-# spdlog exports the same config package name from vcpkg, Conan and system
-# packages (libspdlog-dev), so a single lookup works everywhere.
+# spdlog exports the same config package name from vcpkg and system packages
+# (libspdlog-dev), so a single lookup works everywhere.
 find_package(spdlog CONFIG REQUIRED)
 
 # NOTE: doctest is deliberately NOT required here. It is only needed when
@@ -129,10 +128,10 @@ find_package(spdlog CONFIG REQUIRED)
 # name, so try them in turn and normalise onto one canonical `lua_static`
 # interface target that the rest of this file links against:
 #   vcpkg  -> package unofficial-lua, target unofficial::lua::lua
-#   Conan  -> package lua,            target lua::lua
+#   others -> package lua,            target lua::lua
 #   system -> no config package; use CMake's bundled FindLua module
-# Hard-coding the vcpkg name made the project impossible to configure under
-# Conan (which conanfile.py advertises) or from distro packages.
+# Hard-coding the vcpkg name made the project impossible to configure with
+# distro packages.
 add_library(lua_static INTERFACE)
 
 find_package(unofficial-lua CONFIG QUIET)
@@ -143,7 +142,7 @@ else()
     find_package(lua CONFIG QUIET)
     if(TARGET lua::lua)
         target_link_libraries(lua_static INTERFACE lua::lua)
-        set(FASTRULES_LUA_PROVIDER "Conan (lua)")
+        set(FASTRULES_LUA_PROVIDER "lua config package")
     else()
         # Bundled FindLua module: covers liblua5.4-dev, Homebrew, etc.
         find_package(Lua 5.4 MODULE REQUIRED)
@@ -313,7 +312,7 @@ if(FASTRULES_BUILD_TESTS)
 
 
     # doctest: only needed for the test suite, so it is looked up here rather
-    # than at top level. Provided by the vcpkg "tests" feature, by Conan, or by
+    # than at top level. Provided by the vcpkg "tests" feature or by
     # a system package (doctest-dev).
     find_package(doctest CONFIG REQUIRED)
 
@@ -430,10 +429,12 @@ endif()
             add_dependencies(coverage fastrules_tests)
 
             # Ensure extension tests are built before running coverage if enabled
-            if(FASTRULES_BUILD_EXTENSIONS)
-                add_dependencies(coverage
-                    fastrules-json-tests fastrules-xml-tests fastrules-db-tests)
-            endif()
+            foreach(_extension JSON XML DB)
+                if(FASTRULES_BUILD_${_extension}_EXT)
+                    string(TOLOWER ${_extension} _extension)
+                    add_dependencies(coverage fastrules-${_extension}-tests)
+                endif()
+            endforeach()
 
             message(STATUS "Coverage target 'coverage' created")
             message(STATUS "  Run: cmake --build . --target coverage")

@@ -38,14 +38,20 @@ target_include_directories(fastrules-db PUBLIC
     "$<BUILD_INTERFACE:${SOCI_INCLUDE_DIRS}>"
 )
 
+# Static builds of SOCI add a suffix to the target names.
+set(FASTRULES_SOCI_SUFFIX "")
+if(NOT TARGET SOCI::soci_core AND TARGET SOCI::soci_core_static)
+    set(FASTRULES_SOCI_SUFFIX "_static")
+endif()
+
 target_link_libraries(fastrules-db PUBLIC
     ${FASTRULES_CORE_TARGET}
-    SOCI::soci_core
+    SOCI::soci_core${FASTRULES_SOCI_SUFFIX}
 )
 
 # Link sqlite3 backend directly to ensure it's available
-if(TARGET SOCI::soci_sqlite3)
-    target_link_libraries(fastrules-db PUBLIC SOCI::soci_sqlite3)
+if(TARGET SOCI::soci_sqlite3${FASTRULES_SOCI_SUFFIX})
+    target_link_libraries(fastrules-db PUBLIC SOCI::soci_sqlite3${FASTRULES_SOCI_SUFFIX})
 else()
     # Try to find backend library
     find_library(SOCI_SQLITE3_LIB

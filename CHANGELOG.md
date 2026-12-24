@@ -8,6 +8,17 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Added
+- `FASTRULES_BUILD_JSON_EXT`, `FASTRULES_BUILD_XML_EXT` and `FASTRULES_BUILD_DB_EXT` can
+  be set to `OFF` to leave out an extension.
+
+### Fixed
+- The DB extension can be built with a static SOCI library.
+
+### Removed
+- The Conan recipe. Its extensions could not be used, and it was never on ConanCenter.
+  Use FetchContent or an installed package instead.
+
 ## [2026.12.24-1] - 2026-12-24
 
 ### Added
