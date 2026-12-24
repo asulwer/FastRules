@@ -1,11 +1,28 @@
+import os
+import subprocess
+from datetime import datetime, timezone
+
 from conan import ConanFile
 from conan.tools.cmake import CMakeToolchain, CMake, cmake_layout, CMakeDeps
 from conan.tools.files import copy
 
 
+def source_version(folder):
+    """The version of the source, by the same rules as cmake/Version.cmake."""
+    version = os.environ.get("FASTRULES_VERSION")
+    if version:
+        return version
+    try:
+        output = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=folder, check=True,
+                                capture_output=True, text=True).stdout
+        time = datetime.fromtimestamp(int(output), timezone.utc)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        time = datetime.now(timezone.utc)
+    return f"1.0.{time:%y%m%d}.{int(time.strftime('%H%M'))}"
+
+
 class FastRulesConan(ConanFile):
     name = "fastrules"
-    version = "0.1.0"
     license = "MIT"
     url = "https://github.com/asulwer/fastrules"
     description = "High-performance C++23 business rules engine with Lua expressions"
@@ -34,6 +51,10 @@ class FastRulesConan(ConanFile):
 
     # Sources are located in the same place as this recipe, copy sources to the build directory
     exports_sources = "CMakeLists.txt", "src/*", "include/*", "extensions/*", "tests/*", "examples/*", "cmake/*", "scripts/*"
+
+    def set_version(self):
+        # Kept if given on the command line: conan create . --version=1.0.261223.2344
+        self.version = self.version or source_version(self.recipe_folder)
 
     def config_options(self):
         if self.settings.os == "Windows":
@@ -72,6 +93,7 @@ class FastRulesConan(ConanFile):
         deps = CMakeDeps(self)
         deps.generate()
         tc = CMakeToolchain(self)
+        tc.variables["FASTRULES_VERSION"] = str(self.version)
         tc.variables["FASTRULES_BUILD_TESTS"] = self.options.with_tests
         tc.variables["FASTRULES_BUILD_EXAMPLES"] = False
         tc.variables["FASTRULES_BUILD_EXTENSIONS"] = self.options.with_json or self.options.with_xml or self.options.with_db

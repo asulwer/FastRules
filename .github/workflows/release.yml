@@ -1,85 +1,53 @@
 name: Release
 
+# Releases are tagged by date, like RoslynRules: 2026.12.23, or 2026.12.23-1 for
+# another one on the same day. The version comes from the tagged commit instead
+# (see cmake/Version.cmake), so building the tag yourself gives the same version.
 on:
   push:
     tags:
-      - 'v*'
+      - '20[0-9][0-9].*'
+
+permissions:
+  contents: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # Full history for changelog
 
-      - name: Get version
-        id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y liblua5.4-dev libspdlog-dev nlohmann-json3-dev libpugixml-dev
+          # SOCI is not in the Ubuntu repositories, so there is no DB extension.
 
       - name: Build
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_EXTENSIONS=ON
-          cmake --build build --config Release
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB=OFF
+          cmake --build build --parallel
 
-      - name: Generate changelog
-        id: changelog
+      - name: Package
         run: |
-          # Get commits since last tag
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
-          if [ -z "$PREV_TAG" ]; then
-            echo "CHANGELOG<<EOF" >> $GITHUB_OUTPUT
-            echo "### Changes in ${{ steps.version.outputs.VERSION }}" >> $GITHUB_OUTPUT
-            git log --pretty=format:"- %s (%h)" --no-merges >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-            echo "EOF" >> $GITHUB_OUTPUT
-          else
-            echo "CHANGELOG<<EOF" >> $GITHUB_OUTPUT
-            echo "### Changes since $PREV_TAG" >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-            git log --pretty=format:"- %s (%h)" --no-merges $PREV_TAG..HEAD >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-            echo "EOF" >> $GITHUB_OUTPUT
-          fi
+          VERSION=$(sed -n 's/^#define FASTRULES_VERSION "\(.*\)"$/\1/p' build/generated/fastrules/version.hpp)
+          test -n "$VERSION"
+          NAME="fastrules-$VERSION-linux-x64"
+          cmake --install build --prefix "package/$NAME"
+          cp README.md CHANGELOG.md LICENSE.txt "package/$NAME/"
+          tar -czf "$NAME.tar.gz" -C package "$NAME"
+          tar -tzf "$NAME.tar.gz" | grep -E '\.a$'
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Package artifacts
-        run: |
-          mkdir -p artifacts/fastrules-${{ steps.version.outputs.VERSION }}
-          cp -r include artifacts/fastrules-${{ steps.version.outputs.VERSION }}/
-          cp build/Release/*.lib artifacts/fastrules-${{ steps.version.outputs.VERSION }}/ 2>/dev/null || true
-          cp build/Release/*.a artifacts/fastrules-${{ steps.version.outputs.VERSION }}/ 2>/dev/null || true
-          cp build/Release/*.so artifacts/fastrules-${{ steps.version.outputs.VERSION }}/ 2>/dev/null || true
-          cp README.md artifacts/fastrules-${{ steps.version.outputs.VERSION}}/
-          cp LICENSE artifacts/fastrules-${{ steps.version.outputs.VERSION}}/
-          tar -czf fastrules-${{ steps.version.outputs.VERSION }}-linux-x64.tar.gz -C artifacts fastrules-${{ steps.version.outputs.VERSION }}
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v1
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
         with:
-          name: FastRules ${{ steps.version.outputs.VERSION }}
+          name: ${{ github.ref_name }}
           body: |
-            ## What's Changed
+            Version ${{ env.VERSION }}
 
-            ${{ steps.changelog.outputs.CHANGELOG }}
-
-            ### Assets
-            - Static library for Linux x64
-            - Header files
-            - See README.md for build instructions
-
-            ### Installation
-            ```bash
-            # Using vcpkg
-            vcpkg install fastrules
-
-            # Or build from source
-            cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON
-            cmake --build build
-            ```
-          files: |
-            fastrules-*-linux-x64.tar.gz
-          generate_release_notes: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            The archive holds the headers and static libraries for Linux x64 with the JSON and
+            XML extensions. For other systems, build from source: see the README.
+          files: fastrules-*-linux-x64.tar.gz
+          fail_on_unmatched_files: true
+          generate_release_notes: true

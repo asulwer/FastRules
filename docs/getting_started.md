@@ -60,7 +60,8 @@ vcpkg install fastrules
 
 **Conan:**
 ```bash
-conan install fastrules/0.2.0
+# From a clone of the repository; the package is not on ConanCenter
+conan create . --build=missing
 ```
 
 **CMake FetchContent:**

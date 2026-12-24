@@ -125,10 +125,10 @@ vcpkg install fastrules[tests]       # Build tests
 ### Conan
 
 ```bash
-conan install fastrules/0.2.0                          # Core only
-conan install fastrules/0.2.0 -o build_extensions=True  # + JSON/XML
-conan install fastrules/0.2.0 -o with_db=True            # + database
-conan install fastrules/0.2.0 -o with_luajit=True        # Use LuaJIT
+# From a clone of the repository; the package is not on ConanCenter
+conan create . --build=missing                                       # Core only
+conan create . --build=missing -o with_json=True -o with_xml=True    # + JSON/XML
+conan create . --build=missing -o with_db=True                       # + database
 ```
 
 ### CMake FetchContent
@@ -138,7 +138,7 @@ include(FetchContent)
 FetchContent_Declare(
     fastrules
     GIT_REPOSITORY https://github.com/asulwer/fastrules.git
-    GIT_TAG v0.2.0
+    GIT_TAG master  # or the tag of a release, such as 2026.12.23
 )
 FetchContent_MakeAvailable(fastrules)
 

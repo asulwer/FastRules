@@ -31,7 +31,7 @@ When reporting:
 **Environment:**
 - OS: [e.g., Ubuntu 22.04]
 - Compiler: [e.g., GCC 13.1]
-- FastRules version: [e.g., 0.2.0]
+- FastRules version: [`FASTRULES_VERSION`, e.g., 1.0.261223.2344]
 - CMake version: [e.g., 3.28]
 
 **Description:**
@@ -301,12 +301,13 @@ Test categories:
 
 Maintainers only:
 
-1. Update version in CMakeLists.txt
-2. Update CHANGELOG.md
-3. Tag release: `git tag v0.X.Y`
-4. Push tag: `git push origin v0.X.Y`
-5. Create GitHub release with notes
-6. Update vcpkg and Conan packages
+1. Update CHANGELOG.md
+2. Tag `master` with the date: `git tag 2026.12.23`, or `2026.12.23-1` for another release
+   on the same day
+3. Push the tag: `git push origin 2026.12.23`. GitHub builds the release.
+
+There is no version number to update. It is generated from the time of the commit (UTC), as
+`1.0.<yyMMdd>.<HHmm>`; see `cmake/Version.cmake`.
 
 ## Questions?
 
