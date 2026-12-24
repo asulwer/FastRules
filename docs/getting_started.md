@@ -27,7 +27,7 @@ cmake --build build --config Release
 ctest --output-on-failure
 ```
 
-Core library (`fastrules`) builds with zero manual dependency installation. CMake FetchContent downloads nlohmann/json and LuaBridge3 automatically.
+The core library (`fastrules`) needs Lua 5.4 and spdlog, from [vcpkg](https://vcpkg.io) or your system's packages. CMake FetchContent downloads LuaBridge3 automatically.
 
 ### Platform-Specific
 
@@ -51,15 +51,29 @@ cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel $(sysctl -n hw.ncpu)
 ```
 
-### Package Managers
+<a id="package-managers"></a>
 
-**vcpkg:**
+### Use It in Your Project
+
+FastRules itself is not in a package manager. Use FetchContent, or an installed package.
+Both need the libraries that FastRules uses: Lua 5.4 and spdlog, plus nlohmann/json for the
+JSON extension and pugixml for the XML extension.
+
 ```bash
-vcpkg install fastrules
+# Ubuntu
+sudo apt install liblua5.4-dev libspdlog-dev nlohmann-json3-dev libpugixml-dev
+```
+
+With vcpkg, for example on Windows, list them in the `vcpkg.json` of your project:
+
+```json
+{ "dependencies": ["lua", "spdlog", "nlohmann-json", "pugixml"] }
 ```
 
 **CMake FetchContent:**
 ```cmake
+set(FASTRULES_BUILD_EXTENSIONS ON)  # only if you use the extensions
+
 include(FetchContent)
 FetchContent_Declare(
     fastrules
@@ -67,7 +81,10 @@ FetchContent_Declare(
     GIT_TAG        master
 )
 FetchContent_MakeAvailable(fastrules)
-target_link_libraries(your_app PRIVATE fastrules)
+target_link_libraries(your_app PRIVATE fastrules::fastrules)
+
+# With extensions
+target_link_libraries(your_app PRIVATE fastrules::json fastrules::xml)
 ```
 
 **Installed package:** the [releases](https://github.com/asulwer/FastRules/releases) have
@@ -75,9 +92,6 @@ an archive for Linux x64. `cmake --install build --prefix <folder>` creates the 
 source on any system.
 
 ```bash
-# The libraries that FastRules uses, on Ubuntu
-sudo apt install liblua5.4-dev libspdlog-dev nlohmann-json3-dev libpugixml-dev
-
 cmake -B build -S . -DCMAKE_PREFIX_PATH=/path/to/fastrules
 ```
 
