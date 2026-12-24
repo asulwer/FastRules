@@ -1,10 +1,29 @@
-# A program that uses an installed FastRules, as other projects would.
-#   -DCOMPONENTS="json;xml"   extensions to use as well
+# A program that uses FastRules as other projects would: an installed one, or its
+# source with FetchContent.
+#   -DCOMPONENTS="json;xml"          extensions to use as well
+#   -DFASTRULES_SOURCE=<folder>      use FetchContent with this source
+#   -DFASTRULES_VERSION=<version>    the version of that source
 cmake_minimum_required(VERSION 3.28)
 project(fastrules_package_test LANGUAGES C CXX)
 
-find_package(fastrules 1.0 CONFIG REQUIRED COMPONENTS ${COMPONENTS})
-message(STATUS "Using FastRules ${fastrules_VERSION} from ${fastrules_DIR}")
+if(FASTRULES_SOURCE)
+    if(COMPONENTS)
+        set(FASTRULES_BUILD_EXTENSIONS ON)
+    endif()
+    foreach(component json xml db)
+        if(NOT component IN_LIST COMPONENTS)
+            string(TOUPPER ${component} name)
+            set(FASTRULES_BUILD_${name}_EXT OFF)
+        endif()
+    endforeach()
+    include(FetchContent)
+    FetchContent_Declare(fastrules SOURCE_DIR "${FASTRULES_SOURCE}")
+    FetchContent_MakeAvailable(fastrules)
+    set(fastrules_VERSION "${FASTRULES_VERSION}")
+else()
+    find_package(fastrules 1.0 CONFIG REQUIRED COMPONENTS ${COMPONENTS})
+    message(STATUS "Using FastRules ${fastrules_VERSION} from ${fastrules_DIR}")
+endif()
 
 add_executable(package_test main.cpp)
 target_link_libraries(package_test PRIVATE fastrules::fastrules)

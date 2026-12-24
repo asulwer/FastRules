@@ -1,4 +1,4 @@
-// Uses the core and every requested extension of an installed FastRules.
+// Uses the core and every requested extension of FastRules.
 #include <fastrules.hpp>
 #include <fastrules/type_registry.hpp>
 #include <fastrules/version.hpp>

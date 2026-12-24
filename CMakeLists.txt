@@ -601,7 +601,7 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
 )
 
-# Installs FastRules, moves it, then builds and runs a program that uses it.
+# Builds and runs a program that uses FastRules (tests/package), as other projects do.
 if(FASTRULES_BUILD_TESTS)
     set(_FASTRULES_COMPONENTS "")
     foreach(_component json xml db)
@@ -609,16 +609,26 @@ if(FASTRULES_BUILD_TESTS)
             list(APPEND _FASTRULES_COMPONENTS ${_component})
         endif()
     endforeach()
+    set(_FASTRULES_CONSUMER_OPTIONS
+        "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+        "-DCONFIG=$<CONFIG>"
+        "-DGENERATOR=${CMAKE_GENERATOR}"
+        "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+        "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        "-DTOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}"
+        "-DVCPKG_DIR=${VCPKG_INSTALLED_DIR}"
+        "-DTRIPLET=${VCPKG_TARGET_TRIPLET}"
+    )
     add_test(NAME installed_package
-        COMMAND ${CMAKE_COMMAND}
-            "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
-            "-DCONFIG=$<CONFIG>"
+        COMMAND ${CMAKE_COMMAND} ${_FASTRULES_CONSUMER_OPTIONS}
             "-DCOMPONENTS=${_FASTRULES_COMPONENTS}"
-            "-DGENERATOR=${CMAKE_GENERATOR}"
-            "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
-            "-DTOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}"
-            "-DVCPKG_DIR=${VCPKG_INSTALLED_DIR}"
-            "-DTRIPLET=${VCPKG_TARGET_TRIPLET}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_package.cmake")
+    add_test(NAME fetchcontent
+        COMMAND ${CMAKE_COMMAND} ${_FASTRULES_CONSUMER_OPTIONS}
+            "-DCOMPONENTS=${_FASTRULES_COMPONENTS}"
+            "-DVERSION=${PROJECT_VERSION}"
+            "-DLUABRIDGE_DIR=${luabridge3_SOURCE_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_fetchcontent.cmake")
+    # It compiles on all cores, which would disturb tests that measure time.
+    set_tests_properties(fetchcontent PROPERTIES RUN_SERIAL TRUE)
 endif()
