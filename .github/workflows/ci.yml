@@ -139,24 +139,3 @@ jobs:
         run: |
           export ASAN_OPTIONS="detect_leaks=0:check_initialization_order=1:strict_init_order=1"
           ./build/fastrules_tests
-
-  conan-package:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Conan
-        id: install-conan
-        uses: turtlebrowser/get-conan@main
-
-      - name: Conan version
-        run: echo "${{ steps.install-conan.outputs.version }}"
-
-      - name: Create package
-        run: |
-          set -o pipefail
-          conan profile detect --force
-          conan create . --build=missing -o with_json=True -o with_xml=True 2>&1 | tee conan.log
-          # The code inside must have the version that Conan gave the package.
-          VERSION=$(conan inspect . --format=json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
-          grep -Fx -e "-- FastRules version $VERSION" conan.log

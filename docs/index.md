@@ -122,15 +122,6 @@ vcpkg install fastrules[luajit]      # Use LuaJIT instead of PUC-Rio Lua
 vcpkg install fastrules[tests]       # Build tests
 ```
 
-### Conan
-
-```bash
-# From a clone of the repository; the package is not on ConanCenter
-conan create . --build=missing                                       # Core only
-conan create . --build=missing -o with_json=True -o with_xml=True    # + JSON/XML
-conan create . --build=missing -o with_db=True                       # + database
-```
-
 ### CMake FetchContent
 
 ```cmake

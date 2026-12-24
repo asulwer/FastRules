@@ -47,7 +47,7 @@ extensions/
 cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON
 
 # Build with specific extensions only
-cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB=OFF
+cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB_EXT=OFF
 ```
 
 ### vcpkg
@@ -56,20 +56,14 @@ cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB=OFF
 vcpkg install fastrules[json,xml]
 ```
 
-### Conan
-
-```bash
-conan install fastrules/0.1.0 -o with_xml=True -o with_db=False
-```
-
 ## Linking Your Application
 
 ```cmake
 target_link_libraries(myapp
     PRIVATE
         fastrules::fastrules        # Core
-        fastrules::fastrules-json   # JSON support
-        fastrules::fastrules-xml    # XML support
+        fastrules::json             # JSON support
+        fastrules::xml              # XML support
 )
 ```
 

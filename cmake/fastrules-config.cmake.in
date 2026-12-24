@@ -13,7 +13,7 @@ include(CMakeFindDependencyMacro)
 
 find_dependency(spdlog CONFIG)
 
-# Same order as in the CMakeLists.txt of FastRules: vcpkg, Conan, system.
+# Same order as in the CMakeLists.txt of FastRules: vcpkg, another lua package, system.
 if(NOT TARGET fastrules::lua)
     find_package(unofficial-lua CONFIG QUIET)
     if(NOT TARGET unofficial::lua::lua)
