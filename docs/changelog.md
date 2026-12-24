@@ -14,8 +14,17 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
-### Added
-- See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
+See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
+
+## [2026.12.24-1] - 2026-12-24
+
+An installed FastRules, such as the download of a release, works with
+`find_package(fastrules)`.
+
+## [2026.12.24] - 2026-12-24
+
+The first release with a date as its version. See
+[CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for all changes.
 
 ## [0.2.0] - 2025-06-17
 
@@ -167,7 +176,9 @@ See [Migration Guide](migration.md) for detailed upgrade instructions.
 
 ---
 
-[Unreleased]: https://github.com/asulwer/FastRules/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/asulwer/FastRules/compare/2026.12.24-1...HEAD
+[2026.12.24-1]: https://github.com/asulwer/FastRules/compare/2026.12.24...2026.12.24-1
+[2026.12.24]: https://github.com/asulwer/FastRules/releases/tag/2026.12.24
 [0.2.0]: https://github.com/asulwer/FastRules/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/asulwer/FastRules/compare/v0.0.9...v0.1.0
 [0.0.9]: https://github.com/asulwer/FastRules/releases/tag/v0.0.9

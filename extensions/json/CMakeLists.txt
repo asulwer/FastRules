@@ -18,6 +18,7 @@ add_library(fastrules-json STATIC
     include/fastrules/json_repository.hpp
     include/fastrules/json_serialization.hpp
 )
+add_library(fastrules::json ALIAS fastrules-json)
 set_property(TARGET fastrules-json PROPERTY FOLDER "Extensions/JSON")
 
 # Organize headers in VS
@@ -30,9 +31,9 @@ source_group("Header Files" FILES
 target_compile_definitions(fastrules-json PUBLIC FASTRULES_HAS_JSON_LOADER)
 
 target_include_directories(fastrules-json PUBLIC
-    include
-    ${FASTRULES_INCLUDE_DIR}
-    ${CMAKE_SOURCE_DIR}/extensions/include
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${FASTRULES_INCLUDE_DIR}>"
+    "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/extensions/include>"
 )
 
 target_link_libraries(fastrules-json PUBLIC
@@ -64,8 +65,15 @@ endif()
 
 # Install
 include(GNUInstallDirs)
+set_target_properties(fastrules-json PROPERTIES EXPORT_NAME json)
 install(TARGETS fastrules-json
+    EXPORT fastrules-json-targets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(EXPORT fastrules-json-targets
+    NAMESPACE fastrules::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
 )
 install(DIRECTORY include/fastrules
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

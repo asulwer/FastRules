@@ -8,6 +8,20 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.24-1] - 2026-12-24
+
+### Added
+- Installed packages have the CMake targets `fastrules::fastrules`, `fastrules::json`,
+  `fastrules::xml` and `fastrules::db`. The same names work with FetchContent.
+
+### Fixed
+- **`find_package(fastrules)` works with an installed FastRules**, and so with the
+  downloads of a release. A file it needs was never installed.
+- The JSON, XML and DB repository headers can be used from an installed package. The
+  `repository.hpp` they include was missing.
+
+## [2026.12.24] - 2026-12-24
+
 ### Added
 - `Workflow::executeRule` runs a single rule by id, with its child rules and the rules
   it depends on (#26).

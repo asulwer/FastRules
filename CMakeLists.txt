@@ -275,17 +275,26 @@ configure_file(cmake/version.hpp.in "${FASTRULES_GENERATED_DIR}/fastrules/versio
 
 target_include_directories(fastrules
     PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-        ${FASTRULES_GENERATED_DIR}
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+        "$<BUILD_INTERFACE:${FASTRULES_GENERATED_DIR}>"
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+# An installed package finds Lua again on the machine that uses it, as
+# fastrules::lua (see cmake/fastrules-config.cmake.in).
 target_link_libraries(fastrules
     PUBLIC
-        lua_static
+        "$<BUILD_INTERFACE:lua_static>"
+        "$<INSTALL_INTERFACE:fastrules::lua>"
         spdlog::spdlog
 )
+
+# The public headers need C++23, so programs that use them do too.
+target_compile_features(fastrules PUBLIC cxx_std_23)
+
+# The same name as in an installed package.
+add_library(fastrules::fastrules ALIAS fastrules)
 
 # C API is part of the core library; export it when building shared
 target_include_directories(fastrules PRIVATE ${luabridge3_SOURCE_DIR}/Source)
@@ -520,8 +529,15 @@ endif()
 # === Install ===
 include(GNUInstallDirs)
 
-# Install the fastrules library (static only since deps are fetched)
+# The lua.hpp wrapper gets a folder of its own, so that it never overwrites the
+# lua.hpp of a Lua that is installed in the same place.
+set(FASTRULES_LUA_HPP_DIR "${CMAKE_INSTALL_INCLUDEDIR}/fastrules/lua")
+target_include_directories(fastrules INTERFACE "$<INSTALL_INTERFACE:${FASTRULES_LUA_HPP_DIR}>")
+install(FILES include/lua.hpp DESTINATION ${FASTRULES_LUA_HPP_DIR})
+
+# Install the fastrules library
 install(TARGETS fastrules
+    EXPORT fastrules-targets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -557,11 +573,6 @@ if(EXISTS ${luabridge3_SOURCE_DIR}/Source/LuaBridge)
     )
 endif()
 
-# Install Lua library
-install(TARGETS lua_static
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-
 # Create package config files
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(
@@ -570,10 +581,17 @@ write_basic_package_version_file(
     COMPATIBILITY SameMajorVersion
 )
 
-configure_file(
+configure_package_config_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/fastrules-config.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/fastrules-config.cmake"
-    @ONLY
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
+)
+
+# Each extension installs a file of its own, so that using the core does not
+# require the dependencies of the extensions.
+install(EXPORT fastrules-targets
+    NAMESPACE fastrules::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
 )
 
 install(FILES
@@ -581,3 +599,25 @@ install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/fastrules-config-version.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
 )
+
+# Installs FastRules, moves it, then builds and runs a program that uses it.
+if(FASTRULES_BUILD_TESTS)
+    set(_FASTRULES_COMPONENTS "")
+    foreach(_component json xml db)
+        if(TARGET fastrules-${_component})
+            list(APPEND _FASTRULES_COMPONENTS ${_component})
+        endif()
+    endforeach()
+    add_test(NAME installed_package
+        COMMAND ${CMAKE_COMMAND}
+            "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            "-DCONFIG=$<CONFIG>"
+            "-DCOMPONENTS=${_FASTRULES_COMPONENTS}"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DTOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}"
+            "-DVCPKG_DIR=${VCPKG_INSTALLED_DIR}"
+            "-DTRIPLET=${VCPKG_TARGET_TRIPLET}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_package.cmake")
+endif()

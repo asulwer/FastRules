@@ -1,19 +1,54 @@
 @PACKAGE_INIT@
 
-# FastRules CMake package configuration
-# 
-# Dependencies:
-#   - Lua (5.4 or LuaJIT) — required
-#   - spdlog — required
-#   - nlohmann_json — optional (JSON extension)
-#   - pugixml — optional (XML extension)
-#   - SOCI — optional (DB extension)
+# FastRules CMake package. Use it like this:
+#
+#   find_package(fastrules CONFIG REQUIRED COMPONENTS json xml)
+#   target_link_libraries(app PRIVATE fastrules::fastrules fastrules::json fastrules::xml)
+#
+# Leave out COMPONENTS for the core alone. The components are the extensions the
+# package was built with: json, xml and db. Dependencies must be installed too:
+# Lua 5.4 and spdlog, plus nlohmann_json, pugixml or SOCI for the extensions.
 
 include(CMakeFindDependencyMacro)
 
-find_dependency(lua REQUIRED)
-find_dependency(spdlog REQUIRED)
+find_dependency(spdlog CONFIG)
+
+# Same order as in the CMakeLists.txt of FastRules: vcpkg, Conan, system.
+if(NOT TARGET fastrules::lua)
+    find_package(unofficial-lua CONFIG QUIET)
+    if(NOT TARGET unofficial::lua::lua)
+        find_package(lua CONFIG QUIET)
+        if(NOT TARGET lua::lua)
+            find_dependency(Lua 5.4 MODULE)
+        endif()
+    endif()
+
+    add_library(fastrules::lua INTERFACE IMPORTED)
+    if(TARGET unofficial::lua::lua)
+        target_link_libraries(fastrules::lua INTERFACE unofficial::lua::lua)
+    elseif(TARGET lua::lua)
+        target_link_libraries(fastrules::lua INTERFACE lua::lua)
+    else()
+        target_include_directories(fastrules::lua INTERFACE ${LUA_INCLUDE_DIR})
+        target_link_libraries(fastrules::lua INTERFACE ${LUA_LIBRARIES})
+    endif()
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/fastrules-targets.cmake")
+
+set(_fastrules_json_DEPENDENCY nlohmann_json)
+set(_fastrules_xml_DEPENDENCY pugixml)
+set(_fastrules_db_DEPENDENCY SOCI)
+foreach(_fastrules_component IN LISTS fastrules_FIND_COMPONENTS)
+    set(_fastrules_file "${CMAKE_CURRENT_LIST_DIR}/fastrules-${_fastrules_component}-targets.cmake")
+    if(EXISTS "${_fastrules_file}")
+        find_dependency(${_fastrules_${_fastrules_component}_DEPENDENCY} CONFIG)
+        include("${_fastrules_file}")
+        set(fastrules_${_fastrules_component}_FOUND TRUE)
+    else()
+        set(fastrules_${_fastrules_component}_FOUND FALSE)
+        set(fastrules_NOT_FOUND_MESSAGE "This FastRules package has no component '${_fastrules_component}'.")
+    endif()
+endforeach()
 
 check_required_components(fastrules)

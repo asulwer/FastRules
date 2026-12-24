@@ -37,6 +37,11 @@ jobs:
           cp README.md CHANGELOG.md LICENSE.txt "package/$NAME/"
           tar -czf "$NAME.tar.gz" -C package "$NAME"
           tar -tzf "$NAME.tar.gz" | grep -E '\.a$'
+          # Build and run a program with exactly what people download.
+          mkdir unpacked
+          tar -xzf "$NAME.tar.gz" -C unpacked
+          cmake -S tests/package -B build_package "-DCMAKE_PREFIX_PATH=$PWD/unpacked/$NAME" "-DCOMPONENTS=json;xml"
+          cmake --build build_package --target run
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Create GitHub release
@@ -47,7 +52,9 @@ jobs:
             Version ${{ env.VERSION }}
 
             The archive holds the headers and static libraries for Linux x64 with the JSON and
-            XML extensions. For other systems, build from source: see the README.
+            XML extensions. To use it, see
+            [Getting Started](https://asulwer.github.io/FastRules/getting_started.html#package-managers).
+            For other systems, build from source.
           files: fastrules-*-linux-x64.tar.gz
           fail_on_unmatched_files: true
           generate_release_notes: true
