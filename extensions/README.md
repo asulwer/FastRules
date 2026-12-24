@@ -50,12 +50,6 @@ cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON
 cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB_EXT=OFF
 ```
 
-### vcpkg
-
-```bash
-vcpkg install fastrules[json,xml]
-```
-
 ## Linking Your Application
 
 ```cmake

@@ -112,19 +112,15 @@ showcase; everything else is documented here.
 
 ## Installation
 
-### vcpkg
-
-```bash
-vcpkg install fastrules              # Core only
-vcpkg install fastrules[extensions]  # Core + JSON + XML
-vcpkg install fastrules[db]          # Core + database support
-vcpkg install fastrules[luajit]      # Use LuaJIT instead of PUC-Rio Lua
-vcpkg install fastrules[tests]       # Build tests
-```
+FastRules itself is not in a package manager. Use CMake FetchContent as below, or an
+installed package. [Getting Started](getting_started.md#package-managers) explains both and
+lists the libraries that you need.
 
 ### CMake FetchContent
 
 ```cmake
+set(FASTRULES_BUILD_EXTENSIONS ON)  # only if you use the extensions
+
 include(FetchContent)
 FetchContent_Declare(
     fastrules
@@ -133,10 +129,10 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(fastrules)
 
-target_link_libraries(your_target fastrules)
+target_link_libraries(your_target PRIVATE fastrules::fastrules)
 
 # Optional: add extensions
-target_link_libraries(your_target fastrules fastrules-json)
+target_link_libraries(your_target PRIVATE fastrules::json)
 ```
 
 ## Quick Start

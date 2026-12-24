@@ -8,7 +8,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(pugixml CONFIG REQUIRED)
 
 set(FASTRULES_CORE_TARGET fastrules)
-set(FASTRULES_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/include)
+# Not CMAKE_SOURCE_DIR: with FetchContent, that is the project that uses FastRules.
+get_filename_component(FASTRULES_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(FASTRULES_INCLUDE_DIR ${FASTRULES_ROOT_DIR}/include)
 
 add_library(fastrules-xml STATIC
     src/xml_repository.cpp
@@ -31,7 +33,7 @@ source_group("Header Files" FILES
 target_include_directories(fastrules-xml PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<BUILD_INTERFACE:${FASTRULES_INCLUDE_DIR}>"
-    "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/extensions/include>"
+    "$<BUILD_INTERFACE:${FASTRULES_ROOT_DIR}/extensions/include>"
 )
 
 target_link_libraries(fastrules-xml PUBLIC

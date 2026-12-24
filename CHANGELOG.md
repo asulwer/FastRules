@@ -14,6 +14,9 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ### Fixed
 - The DB extension can be built with a static SOCI library.
+- The extensions can be built with FetchContent.
+- The documentation no longer says that vcpkg can install FastRules. It explains
+  FetchContent and the installed package instead.
 
 ### Removed
 - The Conan recipe. Its extensions could not be used, and it was never on ConanCenter.

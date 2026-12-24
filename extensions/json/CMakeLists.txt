@@ -8,7 +8,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(nlohmann_json CONFIG REQUIRED)
 
 set(FASTRULES_CORE_TARGET fastrules)
-set(FASTRULES_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/include)
+# Not CMAKE_SOURCE_DIR: with FetchContent, that is the project that uses FastRules.
+get_filename_component(FASTRULES_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(FASTRULES_INCLUDE_DIR ${FASTRULES_ROOT_DIR}/include)
 
 add_library(fastrules-json STATIC
     src/json_loader.cpp
@@ -33,7 +35,7 @@ target_compile_definitions(fastrules-json PUBLIC FASTRULES_HAS_JSON_LOADER)
 target_include_directories(fastrules-json PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<BUILD_INTERFACE:${FASTRULES_INCLUDE_DIR}>"
-    "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/extensions/include>"
+    "$<BUILD_INTERFACE:${FASTRULES_ROOT_DIR}/extensions/include>"
 )
 
 target_link_libraries(fastrules-json PUBLIC
