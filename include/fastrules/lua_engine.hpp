@@ -75,6 +75,7 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -237,15 +238,18 @@ class LuaEngine {
      * @param parameters Parameters to bind as Lua globals
      * @param context Execution context for result access
      * @param timeout Optional timeout (uses debug hooks)
+     * @param stopToken Stops the running Lua code (uses the same hook)
      * @return true if expression evaluates to truthy, false otherwise
      * @throws RuleExecutionException if evaluation fails
      * @throws RuleTimeoutException if timeout is exceeded
+     * @throws RuleCancelledException if stopped through stopToken
      *
      * Thread Safety: NOT thread-safe. Call from one thread at a time
      * or use separate LuaEngine instances per thread.
      */
     [[nodiscard]] bool evaluateExpression(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
-                                          std::optional<std::chrono::milliseconds> timeout = std::nullopt);
+                                          std::optional<std::chrono::milliseconds> timeout = std::nullopt,
+                                          const std::stop_token& stopToken = {});
 
     /**
      * @brief Execute a compiled action
@@ -257,11 +261,14 @@ class LuaEngine {
      * @param parameters Parameters to bind as Lua globals
      * @param context Execution context
      * @param timeout Optional timeout
+     * @param stopToken Stops the running Lua code
      * @throws RuleExecutionException if execution fails
      * @throws RuleTimeoutException if timeout is exceeded
+     * @throws RuleCancelledException if stopped through stopToken
      */
     void executeAction(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
-                       std::optional<std::chrono::milliseconds> timeout = std::nullopt);
+                       std::optional<std::chrono::milliseconds> timeout = std::nullopt,
+                       const std::stop_token& stopToken = {});
 
     // ========================================================================
     // Coroutines
@@ -502,7 +509,8 @@ class LuaEngine {
 
   private:
     /// Run compiled Lua, clear the registered objects among @p parameters even if
-    /// it fails, and report a missed @p deadline as RuleTimeoutException.
+    /// it fails, and report a missed @p deadline as RuleTimeoutException and a
+    /// stop request that interrupted it as RuleCancelledException.
     void runWithCleanup(const std::vector<RuleParameter>& parameters,
                         const std::chrono::steady_clock::time_point* deadline,
                         std::optional<std::chrono::milliseconds> timeout, const std::function<void()>& run);

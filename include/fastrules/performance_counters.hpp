@@ -18,6 +18,7 @@ class PerformanceCounters {
         std::atomic<uint64_t> totalRulesCached{0};
         std::atomic<uint64_t> totalRulesTimedOut{0};
         std::atomic<uint64_t> totalRulesRateLimited{0};
+        std::atomic<uint64_t> totalRulesCancelled{0}; ///< Stopped while running; not counted as failed
         std::atomic<uint64_t> totalCompileCount{0};
         std::atomic<uint64_t> totalCompileFailures{0};
         std::atomic<uint64_t> totalExecutionTimeNs{0};
@@ -32,6 +33,7 @@ class PerformanceCounters {
             totalRulesCached.store(other.totalRulesCached.load());
             totalRulesTimedOut.store(other.totalRulesTimedOut.load());
             totalRulesRateLimited.store(other.totalRulesRateLimited.load());
+            totalRulesCancelled.store(other.totalRulesCancelled.load());
             totalCompileCount.store(other.totalCompileCount.load());
             totalCompileFailures.store(other.totalCompileFailures.load());
             totalExecutionTimeNs.store(other.totalExecutionTimeNs.load());
@@ -44,6 +46,7 @@ class PerformanceCounters {
             totalRulesCached.store(other.totalRulesCached.load());
             totalRulesTimedOut.store(other.totalRulesTimedOut.load());
             totalRulesRateLimited.store(other.totalRulesRateLimited.load());
+            totalRulesCancelled.store(other.totalRulesCancelled.load());
             totalCompileCount.store(other.totalCompileCount.load());
             totalCompileFailures.store(other.totalCompileFailures.load());
             totalExecutionTimeNs.store(other.totalExecutionTimeNs.load());
@@ -55,6 +58,7 @@ class PerformanceCounters {
 
     // Record events
     void recordExecution(bool success, bool skipped, bool cached, bool timedOut, bool rateLimited);
+    void recordCancellation();
     void recordCompile(bool success);
     void recordExecutionTime(std::chrono::nanoseconds duration);
 

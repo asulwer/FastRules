@@ -86,6 +86,7 @@
 #include <optional>
 #include <shared_mutex>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <type_traits>
 #include <typeindex>
@@ -140,6 +141,12 @@ class RuleValidationException : public std::runtime_error {
 class RuleExecutionException : public std::runtime_error {
   public:
     explicit RuleExecutionException(const std::string& msg) : std::runtime_error(msg) {}
+};
+
+/// @brief Thrown inside a rule when its execution is cancelled through a std::stop_token
+class RuleCancelledException : public std::runtime_error {
+  public:
+    explicit RuleCancelledException(const std::string& message) : std::runtime_error(message) {}
 };
 
 /**
@@ -478,12 +485,15 @@ class Rule {
      * @param engine The LuaEngine to execute with
      * @param context The execution context for results/variables
      * @param parameters Parameter values to bind to Lua globals
+     * @param stopToken Stops the rule, also while Lua code is running. A C++
+     *        callback called from Lua cannot be interrupted.
      * @return RuleResult containing success/failure and metadata
      *
      * Thread Safety: Thread-safe if each thread uses its own LuaEngine.
      * The Rule itself is not modified during execution.
      */
-    RuleResult execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters);
+    RuleResult execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                       const std::stop_token& stopToken = {});
 
     // ========================================================================
     // Cache Management
@@ -805,7 +815,8 @@ class Rule {
      * @return Vector of child rule results
      */
     std::vector<RuleResult> executeChildRules(LuaEngine& engine, RuleContext& context,
-                                              const std::vector<RuleParameter>& parameters);
+                                              const std::vector<RuleParameter>& parameters,
+                                              const std::stop_token& stopToken);
 
     /**
      * @brief Evaluate the compiled expression
@@ -814,7 +825,8 @@ class Rule {
      * @param parameters The parameters
      * @return true if expression evaluates to truthy, false otherwise
      */
-    bool evaluateExpression(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters);
+    bool evaluateExpression(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                            const std::stop_token& stopToken);
 
     /**
      * @brief Execute the compiled action
@@ -822,7 +834,8 @@ class Rule {
      * @param context The execution context
      * @param parameters The parameters
      */
-    void executeAction(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters);
+    void executeAction(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                       const std::stop_token& stopToken);
 
     /**
      * @brief Set failure status on a RuleResult

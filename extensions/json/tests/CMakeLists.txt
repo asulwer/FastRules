@@ -8,6 +8,7 @@ add_executable(fastrules-json-tests
     test_json_repository_extended.cpp
     test_strict_loading.cpp
     test_child_rules_and_versions.cpp
+    test_reload_files.cpp
 )
 set_property(TARGET fastrules-json-tests PROPERTY FOLDER "Extensions/JSON/Tests")
 

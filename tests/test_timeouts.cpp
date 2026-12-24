@@ -29,6 +29,12 @@ TEST_CASE("A rule that times out is counted and marked as timed out") {
         rule.expression = "true";
         rule.action = "while true do end";
     }
+    SUBCASE("when Lua code keeps catching the error") {
+        rule.expression = "(function() while true do pcall(function() while true do end end) end end)()";
+    }
+    SUBCASE("in a coroutine that is restarted forever") {
+        rule.action = "while true do coroutine.wrap(function() pcall(function() while true do end end) end)() end";
+    }
     SUBCASE("when Lua code catches the error") {
         rule.expression = "pcall(function() while true do end end) or true";
     }
@@ -40,6 +46,12 @@ TEST_CASE("A rule that times out is counted and marked as timed out") {
     REQUIRE(result.exception.has_value());
     CHECK(std::string(result.exception->what()).find("timed out after 30ms") != std::string::npos);
     CHECK(PerformanceCounters::instance().getCounters().totalRulesTimedOut.load() == before + 1);
+
+    // The engine works normally afterwards.
+    Rule next;
+    next.id = 2;
+    next.expression = "(function() local n = 0 for i = 1, 100000 do n = n + 1 end return n end)() == 100000";
+    CHECK(next.execute(engine, context, {}).isSuccess());
 }
 
 TEST_CASE("Other failures are not timeouts") {

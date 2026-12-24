@@ -37,6 +37,7 @@
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/streaming_result.hpp"
+#include "run_rule.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -45,9 +46,13 @@
 #include <future>
 #include <mutex>
 #include <queue>
+#include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 // Platform-specific intrinsics for spin-wait
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
@@ -55,6 +60,67 @@
 #endif
 
 namespace fastrules {
+
+// ============================================================================
+// Execution plan
+// ============================================================================
+
+/// Everything about the rules that is worked out once and reused by every run.
+struct Workflow::ExecutionPlan {
+    /// The properties of one rule that the plan depends on.
+    struct Entry {
+        const Rule* rule;
+        int id;
+        int priority;
+        std::size_t childCount;
+        std::string name;
+        std::optional<std::string> dependsOn;
+    };
+    struct Location {
+        std::shared_ptr<Rule> rule;
+        std::shared_ptr<Rule> parent; ///< Null for a top-level rule
+        bool ambiguous = false;       ///< Another rule has the same id
+    };
+
+    std::vector<std::vector<std::shared_ptr<Rule>>> levels;
+    std::unordered_map<int, Location> byId; ///< Also keeps every rule alive, so that addresses stay unique
+    std::vector<Entry> entries;             ///< All rules, each parent before its children
+
+    void add(const std::vector<std::shared_ptr<Rule>>& rules, const std::shared_ptr<Rule>& parent) {
+        for (const auto& rule : rules) {
+            entries.push_back(
+                {rule.get(), rule->id, rule->priority, rule->childRules.size(), rule->name, rule->dependsOnRuleName});
+            const auto [it, inserted] = byId.try_emplace(rule->id, Location{rule, parent});
+            // The same rule may be listed as a child and at the top level.
+            if (!inserted && it->second.rule != rule) {
+                it->second.ambiguous = true;
+                others.push_back(rule);
+            }
+            add(rule->childRules, rule);
+        }
+    }
+
+    /// Whether the rules are still the ones this plan was made for. `rules` and
+    /// the members of Rule are public, so an edit cannot announce itself.
+    [[nodiscard]] bool matches(const std::vector<std::shared_ptr<Rule>>& rules, std::size_t& position) const {
+        return std::all_of(rules.begin(), rules.end(), [&](const auto& rule) {
+            if (position >= entries.size()) {
+                return false;
+            }
+            const Entry& entry = entries[position++];
+            return entry.rule == rule.get() && entry.id == rule->id && entry.priority == rule->priority
+                   && entry.childCount == rule->childRules.size() && entry.name == rule->name
+                   && entry.dependsOn == rule->dependsOnRuleName && matches(rule->childRules, position);
+        });
+    }
+
+    std::vector<std::shared_ptr<Rule>> others; ///< Rules that share an id with another one
+};
+
+struct Workflow::PlanCache {
+    std::mutex mutex;
+    std::shared_ptr<const ExecutionPlan> plan;
+};
 
 Workflow::~Workflow() = default;
 
@@ -398,7 +464,8 @@ bool Workflow::isCompiled() const noexcept {
     return compiled_;
 }
 
-std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
+std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                          const std::stop_token& stopToken) {
     auto log = fastrules::logger();
     if (!isActive) {
         log->debug("Workflow {} inactive - skipped", id);
@@ -413,32 +480,26 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
 
     RuleContext context;
     std::vector<RuleResult> results;
+    results.reserve(rules.size());
 
-    auto executionOrder = resolveExecutionOrder();
-    log->info("Executing {} rules in workflow {}", executionOrder.size(), workflowName);
+    const auto plan = currentPlan();
+    log->info("Executing {} rules in workflow {}", rules.size(), workflowName);
 
-    for (auto& rule : executionOrder) {
-        // Preference: skip inactive rules entirely - no evaluation, no result
-        if (!rule->isActive) {
-            continue;
-        }
-
-        // Check dependency: if rule depends on another, ensure it succeeded
-        if (rule->dependsOnRuleName.has_value()) {
-            auto depResult = context.getResult(rule->dependsOnRuleName.value());
-            if (!depResult.has_value() || !depResult->isSuccess()) {
-                log->debug("Skipping rule {} - dependency failed in workflow {}", rule->name, workflowName);
-                // Dependency failed - skip this rule silently
+    for (const auto& level : plan->levels) {
+        for (const auto& rule : level) {
+            // Preference: skip inactive rules entirely - no evaluation, no result
+            if (!rule->isActive) {
                 continue;
             }
-        }
-
-        auto result = rule->execute(engine, context, parameters);
-
-        // Preference: workflow is a holder for all rules, return only parent results
-        // Skip adding child results - they're internal to parent evaluation
-        if (!result.skipped) {
-            results.push_back(result);
+            // Preference: workflow is a holder for all rules, return only parent
+            // results. Child results are inside the result of their parent.
+            if (auto skipped = detail::resultWithoutRunning(*rule, context, stopToken)) {
+                context.setResult(rule->resultKey(), *skipped);
+                results.push_back(*std::move(skipped));
+            } else {
+                // Rule::execute() stores the result in the context itself.
+                results.push_back(rule->execute(engine, context, parameters, stopToken));
+            }
         }
     }
 
@@ -446,8 +507,142 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
     return results;
 }
 
+std::vector<RuleResult> Workflow::executePooled(const std::vector<RuleParameter>& parameters,
+                                                const std::stop_token& stopToken) {
+    if (!isActive) {
+        return {};
+    }
+    if (!compiled_ || !enginePool_) {
+        throw RuleExecutionException("executePooled() needs a compiled workflow");
+    }
+    // More callers than engines is normal here, so wait for one instead of
+    // giving up like acquireEngine().
+    LuaEngine* engine = nullptr;
+    while (engine == nullptr && !stopToken.stop_requested()) {
+        engine = enginePool_->tryPop(std::chrono::milliseconds(50));
+    }
+    if (engine == nullptr) {
+        std::vector<RuleResult> results;
+        for (const auto& rule : resolveExecutionOrder()) {
+            if (rule->isActive) {
+                results.push_back(detail::skippedResult(*rule, "Cancelled before the rule started", true));
+            }
+        }
+        return results;
+    }
+    try {
+        auto results = execute(*engine, parameters, stopToken);
+        releaseEngine(engine);
+        return results;
+    } catch (...) {
+        releaseEngine(engine);
+        throw;
+    }
+}
+
+namespace {
+
+/// Runs one rule together with the rules it needs.
+class SingleRuleRun {
+  public:
+    using Rules = std::vector<std::shared_ptr<Rule>>;
+
+    SingleRuleRun(const Rules& topLevel, LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                  const std::stop_token& stopToken)
+        : topLevel_(topLevel), engine_(engine), parameters_(parameters), stopToken_(stopToken) {}
+
+    /// @param siblings The list that contains @p rule
+    const RuleResult& run(Rule& rule, const Rules& siblings) {
+        if (const auto done = results_.find(&rule); done != results_.end()) {
+            return done->second;
+        }
+        if (!running_.insert(&rule).second) {
+            throw RuleValidationException("Circular dependency detected: " + rule.resultKey());
+        }
+        RuleResult result = runNew(rule, siblings);
+        context_.setResult(rule.resultKey(), result);
+        return results_.emplace(&rule, std::move(result)).first->second;
+    }
+
+  private:
+    RuleResult runNew(Rule& rule, const Rules& siblings) {
+        if (stopToken_.stop_requested()) {
+            return detail::skippedResult(rule, "Cancelled before the rule started", true);
+        }
+        if (rule.isActive && rule.dependsOnRuleName.has_value()) {
+            const std::string& wanted = *rule.dependsOnRuleName;
+            bool met = false;
+            if (Rule* sibling = find(siblings, wanted)) {
+                met = run(*sibling, siblings).isSuccess();
+            } else if (Rule* other = find(topLevel_, wanted)) {
+                met = run(*other, topLevel_).isSuccess();
+            }
+            if (!met) {
+                return detail::skippedResult(rule, "Dependency failed: " + wanted);
+            }
+        }
+        if (rule.isActive) {
+            runDependenciesOfChildren(rule);
+        }
+        return rule.execute(engine_, context_, parameters_, stopToken_);
+    }
+
+    /// Children find the results of top-level rules in the context.
+    void runDependenciesOfChildren(const Rule& rule) {
+        for (const auto& child : rule.childRules) {
+            if (!child->isActive) {
+                continue;
+            }
+            if (child->dependsOnRuleName.has_value() && find(rule.childRules, *child->dependsOnRuleName) == nullptr) {
+                if (Rule* other = find(topLevel_, *child->dependsOnRuleName)) {
+                    run(*other, topLevel_);
+                }
+            }
+            runDependenciesOfChildren(*child);
+        }
+    }
+
+    static Rule* find(const Rules& rules, const std::string& name) {
+        const auto it = std::find_if(rules.begin(), rules.end(), [&](const auto& rule) { return rule->name == name; });
+        return it == rules.end() ? nullptr : it->get();
+    }
+
+    const Rules& topLevel_;
+    LuaEngine& engine_;
+    const std::vector<RuleParameter>& parameters_;
+    const std::stop_token& stopToken_;
+    RuleContext context_;
+    std::unordered_set<const Rule*> running_;
+    std::unordered_map<const Rule*, RuleResult> results_;
+};
+
+} // namespace
+
+RuleResult Workflow::executeRule(LuaEngine& engine, int ruleId, const std::vector<RuleParameter>& parameters,
+                                 const std::stop_token& stopToken) {
+    if (!compiled_) {
+        compile(engine);
+    }
+    const auto plan = currentPlan();
+    const auto entry = plan->byId.find(ruleId);
+    if (entry == plan->byId.end()) {
+        throw RuleValidationException("Workflow " + std::to_string(id) + " has no rule with id "
+                                      + std::to_string(ruleId));
+    }
+    const auto& location = entry->second;
+    if (location.ambiguous) {
+        throw RuleValidationException("Workflow " + std::to_string(id) + " has several rules with id "
+                                      + std::to_string(ruleId));
+    }
+    if (!isActive) {
+        return detail::skippedResult(*location.rule, "The workflow is inactive");
+    }
+    SingleRuleRun run(rules, engine, parameters, stopToken);
+    return run.run(*location.rule, location.parent ? location.parent->childRules : rules);
+}
+
 std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
-                                                   ExecutionTracer& tracer) {
+                                                   ExecutionTracer& tracer, const std::stop_token& stopToken) {
     if (!isActive) {
         tracer.start();
         tracer.record(name, "skip", true, "Workflow is inactive");
@@ -463,34 +658,35 @@ std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std:
     RuleContext context;
     std::vector<RuleResult> results;
 
-    auto executionOrder = resolveExecutionOrder();
-
-    for (auto& rule : executionOrder) {
+    for (const auto& rule : resolveExecutionOrder()) {
         // Preference: skip inactive rules entirely - no evaluation, no result
         if (!rule->isActive) {
             tracer.record(rule->name, "skip", true, "Rule is inactive");
             continue;
         }
 
-        // Check dependency
-        if (rule->dependsOnRuleName.has_value()) {
-            ExecutionTraceStep depStep;
-            depStep.ruleName = rule->name;
-            depStep.stage = "dependency_check";
-            depStep.dependencyId = -1;
-            depStep.startedAt = std::chrono::steady_clock::now();
+        ExecutionTraceStep checkStep;
+        checkStep.ruleName = rule->name;
+        checkStep.startedAt = std::chrono::steady_clock::now();
+        auto skipped = detail::resultWithoutRunning(*rule, context, stopToken);
+        checkStep.endedAt = std::chrono::steady_clock::now();
+        checkStep.success = !skipped.has_value();
 
-            auto depResult = context.getResult(rule->dependsOnRuleName.value());
-            depStep.success = depResult.has_value() && depResult->isSuccess();
-            depStep.endedAt = std::chrono::steady_clock::now();
-
-            if (!depResult.has_value() || !depResult->isSuccess()) {
-                depStep.message = "Dependency '" + rule->dependsOnRuleName.value() + "' failed or not found";
-                tracer.addStep(std::move(depStep));
-                continue;
-            }
-            depStep.message = "Dependency '" + rule->dependsOnRuleName.value() + "' satisfied";
-            tracer.addStep(std::move(depStep));
+        if (skipped.has_value() && skipped->cancelled) {
+            checkStep.stage = "cancelled";
+            checkStep.message = "Cancelled before the rule started";
+            tracer.addStep(std::move(checkStep));
+        } else if (rule->dependsOnRuleName.has_value()) {
+            checkStep.stage = "dependency_check";
+            checkStep.dependencyId = -1;
+            checkStep.message = "Dependency '" + rule->dependsOnRuleName.value()
+                                + (skipped.has_value() ? "' failed or not found" : "' satisfied");
+            tracer.addStep(std::move(checkStep));
+        }
+        if (skipped.has_value()) {
+            context.setResult(rule->resultKey(), *skipped);
+            results.push_back(*std::move(skipped));
+            continue;
         }
 
         // Execute rule with timing
@@ -501,14 +697,12 @@ std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std:
         execStep.action = rule->action;
         execStep.startedAt = std::chrono::steady_clock::now();
 
-        auto result = rule->execute(engine, context, parameters);
+        auto result = rule->execute(engine, context, parameters, stopToken);
         execStep.success = result.isSuccess();
         execStep.endedAt = std::chrono::steady_clock::now();
 
         if (result.exception.has_value()) {
             execStep.message = result.exception->what();
-        } else if (result.skipped) {
-            execStep.message = "Rule was skipped";
         } else {
             execStep.message = result.success ? "Rule evaluated to true" : "Rule evaluated to false";
         }
@@ -516,20 +710,21 @@ std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std:
         tracer.addStep(std::move(execStep));
 
         context.setResult(rule->resultKey(), result);
-
-        if (!result.skipped) {
-            results.push_back(result);
-        }
+        results.push_back(std::move(result));
     }
 
-    bool overallSuccess =
-        !results.empty() && std::all_of(results.begin(), results.end(), [](const auto& r) { return r.isSuccess(); });
-    tracer.finish(overallSuccess);
+    // A rule skipped because of its dependency is not a failure of its own; the
+    // failed dependency is in the results as well.
+    const bool anySuccess = std::any_of(results.begin(), results.end(), [](const auto& r) { return r.isSuccess(); });
+    const bool noFailure = std::all_of(results.begin(), results.end(),
+                                       [](const auto& r) { return r.isSuccess() || (r.skipped && !r.cancelled); });
+    tracer.finish(anySuccess && noFailure);
 
     return results;
 }
 
-std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
+std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                                  const std::stop_token& stopToken) {
     if (!isActive) {
         return {};
     }
@@ -539,10 +734,7 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
 
     RuleContext context;
     std::vector<RuleResult> results;
-    std::mutex resultsMutex;
-
-    // Build dependency levels
-    auto dependencyLevels = buildDependencyLevels();
+    const auto plan = currentPlan();
 
     // Never launch more concurrent tasks than there are engines in the pool.
     // std::async(launch::async) spawns a fresh OS thread per call, so a level
@@ -551,13 +743,20 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
     const size_t maxConcurrency = std::max<size_t>(enginePoolStorage_.size(), 1);
 
     // Execute each level in parallel using pre-compiled engine clones from the pool
-    for (const auto& level : dependencyLevels) {
-        // Gather the rules that actually run in this level.
-        std::vector<std::shared_ptr<Rule>> pending;
-        pending.reserve(level.size());
+    for (const auto& level : plan->levels) {
+        // Results keep the order of the level. Rules that will not run get theirs
+        // here, without a thread: their dependencies ran in an earlier level.
+        std::vector<std::pair<Rule*, size_t>> pending; // rule, index in results
         for (const auto& rule : level) {
-            if (rule->isActive) {
-                pending.push_back(rule);
+            if (!rule->isActive) {
+                continue;
+            }
+            if (auto skipped = detail::resultWithoutRunning(*rule, context, stopToken)) {
+                context.setResult(rule->resultKey(), *skipped);
+                results.push_back(*std::move(skipped));
+            } else {
+                pending.emplace_back(rule.get(), results.size());
+                results.emplace_back();
             }
         }
 
@@ -568,57 +767,39 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
             futures.reserve(batchEnd - offset);
 
             for (size_t i = offset; i < batchEnd; ++i) {
-                const auto& rule = pending[i];
-                futures.push_back(std::async(std::launch::async, [&context, &parameters, rule, this]() {
-                    RuleResult outcome;
-                    outcome.ruleName = rule->name;
-                    outcome.ruleId = rule->id;
-
+                Rule* rule = pending[i].first;
+                futures.push_back(std::async(std::launch::async, [&context, &parameters, &stopToken, rule, this]() {
                     // Acquire a pre-compiled engine clone from the pool
                     auto* threadEngine = acquireEngine();
 
                     // Safety check: if pool exhausted, return error
                     if (!threadEngine) {
-                        outcome.success = false;
+                        RuleResult outcome;
+                        outcome.ruleName = rule->name;
+                        outcome.ruleId = rule->id;
                         outcome.exception = RuleException("Failed to acquire engine from pool - timeout or pool empty");
                         return outcome;
                     }
 
-                    // Check dependency before execution
-                    if (rule->dependsOnRuleName.has_value()) {
-                        auto depResult = context.getResult(rule->dependsOnRuleName.value());
-                        if (!depResult.has_value() || !depResult->isSuccess()) {
-                            outcome.success = false;
-                            outcome.exception = RuleException("Dependency failed: " + rule->dependsOnRuleName.value());
-                            releaseEngine(threadEngine);
-                            return outcome;
-                        }
-                    }
-
                     try {
                         // Execute with the cloned engine (no mutex contention!)
-                        outcome = rule->execute(*threadEngine, context, parameters);
+                        auto outcome = rule->execute(*threadEngine, context, parameters, stopToken);
+                        releaseEngine(threadEngine);
+                        return outcome;
                     } catch (...) {
                         releaseEngine(threadEngine);
                         throw;
                     }
-
-                    // Release engine back to the pool
-                    releaseEngine(threadEngine);
-                    return outcome;
                 }));
             }
 
             // Collect results from this batch
             for (size_t i = 0; i < futures.size(); ++i) {
-                auto result = futures[i].get();
-
-                std::lock_guard<std::mutex> lock(resultsMutex);
-                results.push_back(result);
-
+                const auto [rule, index] = pending[offset + i];
+                results[index] = futures[i].get();
                 // Add to context for dependent rules. Key off the Rule so
                 // unnamed rules do not all collide under the empty string.
-                context.setResult(pending[offset + i]->resultKey(), result);
+                context.setResult(rule->resultKey(), results[index]);
             }
         }
     }
@@ -664,12 +845,13 @@ void Workflow::releaseEngine(LuaEngine* engine) {
 }
 
 std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*/,
-                                                            const std::vector<RuleParameter>& parameters) {
+                                                            const std::vector<RuleParameter>& parameters,
+                                                            const std::stop_token& stopToken) {
     // Use a pre-compiled engine clone from the workflow's own pool. The
     // caller-supplied engine is ignored because the future must outlive this
     // call and cannot safely reference caller-owned objects. The workflow must
     // outlive the returned future.
-    return std::async(std::launch::async, [this, parameters]() {
+    return std::async(std::launch::async, [this, parameters, stopToken]() {
         if (!isActive) {
             return std::vector<RuleResult>{};
         }
@@ -683,7 +865,7 @@ std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*
         }
 
         try {
-            auto results = this->execute(*threadEngine, parameters);
+            auto results = this->execute(*threadEngine, parameters, stopToken);
             releaseEngine(threadEngine);
             return results;
         } catch (...) {
@@ -693,7 +875,8 @@ std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*
     });
 }
 
-std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
+std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                                  const std::stop_token& stopToken) {
     if (!isActive) {
         return {};
     }
@@ -708,7 +891,7 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
         if (++checkCounter % 100 == 0) {
             // Test sequential execution time
             auto start = std::chrono::high_resolution_clock::now();
-            auto seqResults = execute(engine, parameters);
+            auto seqResults = execute(engine, parameters, stopToken);
             auto seqEnd = std::chrono::high_resolution_clock::now();
             double seqTime =
                 static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(seqEnd - start).count());
@@ -719,7 +902,7 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
 
             // Test parallel execution time
             start = std::chrono::high_resolution_clock::now();
-            auto parResults = executeParallel(engine, parameters);
+            auto parResults = executeParallel(engine, parameters, stopToken);
             auto parEnd = std::chrono::high_resolution_clock::now();
             double parTime =
                 static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(parEnd - start).count());
@@ -743,13 +926,14 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
 
     // Normal execution based on current threshold
     if (rules.size() <= adaptiveThreshold_) {
-        return execute(engine, parameters); // Sequential - avoid thread overhead
+        return execute(engine, parameters, stopToken); // Sequential - avoid thread overhead
     } else {
-        return executeParallel(engine, parameters); // Parallel - maximize concurrency
+        return executeParallel(engine, parameters, stopToken); // Parallel - maximize concurrency
     }
 }
 
-StreamingResult Workflow::executeStreaming(LuaEngine& engine, const std::vector<RuleParameter>& parameters) {
+StreamingResult Workflow::executeStreaming(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                           const std::stop_token& stopToken) {
     if (!isActive) {
         return StreamingResult([]() -> std::optional<RuleResult> { return std::nullopt; });
     }
@@ -769,7 +953,7 @@ StreamingResult Workflow::executeStreaming(LuaEngine& engine, const std::vector<
     auto order = std::make_shared<std::vector<std::shared_ptr<Rule>>>(resolveExecutionOrder());
     LuaEngine* enginePtr = &engine;
 
-    return StreamingResult([enginePtr, parameters, order, ctx = std::make_shared<RuleContext>(),
+    return StreamingResult([enginePtr, parameters, order, stopToken, ctx = std::make_shared<RuleContext>(),
                             idx = std::make_shared<size_t>(0)]() mutable -> std::optional<RuleResult> {
         // Find next rule to execute
         while (*idx < order->size()) {
@@ -779,40 +963,56 @@ StreamingResult Workflow::executeStreaming(LuaEngine& engine, const std::vector<
                 continue;
             }
 
-            // Check dependency
-            if (rule->dependsOnRuleName.has_value()) {
-                auto depResult = ctx->getResult(rule->dependsOnRuleName.value());
-                if (!depResult.has_value() || !depResult->isSuccess()) {
-                    continue;
-                }
-            }
-
-            auto result = rule->execute(*enginePtr, *ctx, parameters);
+            auto skipped = detail::resultWithoutRunning(*rule, *ctx, stopToken);
+            auto result =
+                skipped.has_value() ? *std::move(skipped) : rule->execute(*enginePtr, *ctx, parameters, stopToken);
             ctx->setResult(rule->resultKey(), result);
-
-            if (!result.skipped) {
-                return result;
-            }
+            return result;
         }
 
         return std::nullopt;
     });
 }
 
-std::vector<std::shared_ptr<Rule>> Workflow::resolveExecutionOrder() const {
-    // Build dependency levels via topological sort
-    auto levels = buildDependencyLevels();
+std::shared_ptr<Workflow::PlanCache> Workflow::makePlanCache() {
+    return std::make_shared<PlanCache>();
+}
 
+std::shared_ptr<const Workflow::ExecutionPlan> Workflow::currentPlan() const {
+    std::shared_ptr<const ExecutionPlan> plan;
+    if (planCache_) { // null only after the workflow was moved from
+        const std::lock_guard<std::mutex> lock(planCache_->mutex);
+        plan = planCache_->plan;
+    }
+    std::size_t position = 0;
+    if (plan && plan->matches(rules, position) && position == plan->entries.size()) {
+        return plan;
+    }
+    auto next = std::make_shared<ExecutionPlan>();
+    next->add(rules, nullptr);
+    next->levels = computeDependencyLevels();
+    if (planCache_) {
+        const std::lock_guard<std::mutex> lock(planCache_->mutex);
+        planCache_->plan = next;
+    }
+    return next;
+}
+
+std::vector<std::shared_ptr<Rule>> Workflow::resolveExecutionOrder() const {
+    const auto plan = currentPlan();
     std::vector<std::shared_ptr<Rule>> order;
-    for (const auto& level : levels) {
-        for (const auto& rule : level) {
-            order.push_back(rule);
-        }
+    order.reserve(rules.size());
+    for (const auto& level : plan->levels) {
+        order.insert(order.end(), level.begin(), level.end());
     }
     return order;
 }
 
 std::vector<std::vector<std::shared_ptr<Rule>>> Workflow::buildDependencyLevels() const {
+    return currentPlan()->levels;
+}
+
+std::vector<std::vector<std::shared_ptr<Rule>>> Workflow::computeDependencyLevels() const {
     // Kahn's algorithm for topological sort with priority within levels
     std::unordered_map<std::string, std::size_t> indexByName;
     for (std::size_t i = 0; i < rules.size(); ++i) {
@@ -944,6 +1144,39 @@ Workflow Workflow::Builder::build() {
 // Dependency Graph Visualization
 // ============================================================================
 
+namespace {
+
+/// Escape text for a quoted DOT string.
+std::string dotText(std::string_view text) {
+    std::string out;
+    for (const char c : text) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c != '\r') {
+            out += c;
+        }
+    }
+    return out;
+}
+
+/// Shorten text for a label, without cutting a UTF-8 character in half.
+std::string shortened(const std::string& text) {
+    constexpr std::size_t kMaxLength = 30;
+    if (text.size() <= kMaxLength) {
+        return text;
+    }
+    std::size_t end = kMaxLength - 3;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0U) == 0x80U) {
+        --end;
+    }
+    return text.substr(0, end) + "...";
+}
+
+} // namespace
+
 std::string Workflow::toGraph() const {
     std::ostringstream oss;
 
@@ -956,7 +1189,7 @@ std::string Workflow::toGraph() const {
     // Graph title
     oss << "  label=\"Workflow " << id;
     if (!description.empty()) {
-        oss << "\\n" << description;
+        oss << "\\n" << dotText(description);
     }
     oss << "\";\n";
     oss << "  labelloc=t;\n\n";
@@ -968,22 +1201,18 @@ std::string Workflow::toGraph() const {
                 // Add rule node
                 oss << "  \"rule_" << rule->id << "\" [label=\"Rule " << rule->id;
                 if (!rule->description.empty()) {
-                    oss << "\\n" << rule->description;
+                    oss << "\\n" << dotText(rule->description);
                 }
                 // Show expression snippet
                 if (!rule->expression.empty()) {
-                    std::string expr = rule->expression;
-                    if (expr.length() > 30)
-                        expr = expr.substr(0, 27) + "...";
-                    std::string newline = "\\n";
-                    std::string quote = "\"";
-                    oss << newline << "[" << quote << expr << " " << quote << "]";
+                    oss << "\\n[" << dotText(shortened(rule->expression)) << "]";
                 }
+                oss << "\"";
                 // Color inactive rules differently
                 if (!rule->isActive) {
-                    oss << "\", fillcolor=gray, fontcolor=white";
+                    oss << ", fillcolor=gray, fontcolor=white";
                 }
-                oss << "\"];\n";
+                oss << "];\n";
 
                 // Add dependency edges
                 if (rule->dependsOnRuleName.has_value()) {

@@ -54,6 +54,7 @@
 #include <exception>
 #include <future>
 #include <memory>
+#include <stop_token>
 #include <vector>
 
 namespace fastrules {
@@ -237,7 +238,8 @@ class AsyncWorkflow {
      *
      * Thread Safety: Thread-safe. Can be called from any thread.
      */
-    std::vector<AsyncRuleResult> executeParallelAsync(LuaEngine& engine, const std::vector<RuleParameter>& parameters);
+    std::vector<AsyncRuleResult> executeParallelAsync(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                                      const std::stop_token& stopToken = {});
 
     /**
      * @brief Wait for all pending tasks to complete

@@ -60,6 +60,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <vector>
 
 namespace fastrules {
@@ -227,11 +228,48 @@ class Workflow {
      *
      * @param engine The LuaEngine to execute with
      * @param parameters Parameters to pass to rules
-     * @return Vector of RuleResult (one per active rule executed)
+     * @param stopToken Cancels the run. The rule in progress stops, also while
+     *        Lua code is running, but a C++ callback called from Lua cannot be
+     *        interrupted. Rules that had not started are returned as skipped.
+     *        The other execution methods accept the same token.
+     * @return One RuleResult per active rule, in execution order. All execution
+     *         methods return the same results: a rule whose dependency failed has
+     *         skipped set, and inactive rules are left out.
      *
      * Thread Safety: Thread-safe if engine is not shared with other threads.
      */
-    std::vector<RuleResult> execute(LuaEngine& engine, const std::vector<RuleParameter>& parameters);
+    std::vector<RuleResult> execute(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                    const std::stop_token& stopToken = {});
+
+    /**
+     * @brief Execute rules sequentially on one of the workflow's own engines
+     *
+     * Like execute(), but safe to call from several threads at once: each call
+     * takes a compiled engine from the pool and waits if all are in use. Do not
+     * call it from an action of the same workflow, which already holds one.
+     *
+     * @throws RuleExecutionException if the workflow is not compiled
+     */
+    std::vector<RuleResult> executePooled(const std::vector<RuleParameter>& parameters,
+                                          const std::stop_token& stopToken = {});
+
+    /**
+     * @brief Execute one rule by id
+     *
+     * Its child rules run as part of it. The rules that it or its children depend
+     * on run first; if its own dependency fails, the rule is skipped, as in a full
+     * run. No other rules run. For a child rule, the parent is not checked.
+     *
+     * @param engine The LuaEngine to execute with
+     * @param ruleId Id of a top-level or child rule
+     * @param parameters Parameters to pass to rules
+     * @param stopToken Cancels the run
+     * @return The result of that rule. If the rule or the workflow is inactive, or
+     *         the dependency failed, skipped is set.
+     * @throws RuleValidationException if no rule, or more than one, has this id
+     */
+    RuleResult executeRule(LuaEngine& engine, int ruleId, const std::vector<RuleParameter>& parameters,
+                           const std::stop_token& stopToken = {});
 
     // ========================================================================
     // Execution - Parallel
@@ -248,9 +286,10 @@ class Workflow {
      *
      * @param engine The master LuaEngine (used for pool initialization)
      * @param parameters Parameters to pass to rules
-     * @return Vector of RuleResult (order may not match execution order)
+     * @return The same results, in the same order, as execute()
      */
-    std::vector<RuleResult> executeParallel(LuaEngine& engine, const std::vector<RuleParameter>& parameters);
+    std::vector<RuleResult> executeParallel(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                            const std::stop_token& stopToken = {});
 
     // ========================================================================
     // Execution - Traced
@@ -284,7 +323,7 @@ class Workflow {
      * @endcode
      */
     std::vector<RuleResult> executeWithTrace(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
-                                             ExecutionTracer& tracer);
+                                             ExecutionTracer& tracer, const std::stop_token& stopToken = {});
 
     // ========================================================================
     // Execution - Async
@@ -307,7 +346,8 @@ class Workflow {
      * auto results = future.get();  // Blocks until complete
      * @endcode
      */
-    std::future<std::vector<RuleResult>> executeAsync(LuaEngine& engine, const std::vector<RuleParameter>& parameters);
+    std::future<std::vector<RuleResult>> executeAsync(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                                      const std::stop_token& stopToken = {});
 
     // ========================================================================
     // Execution - Adaptive
@@ -326,7 +366,8 @@ class Workflow {
      * @param parameters Parameters to pass
      * @return Vector of RuleResult
      */
-    std::vector<RuleResult> executeAdaptive(LuaEngine& engine, const std::vector<RuleParameter>& parameters);
+    std::vector<RuleResult> executeAdaptive(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                            const std::stop_token& stopToken = {});
 
     /**
      * @brief Get the current adaptive threshold
@@ -410,7 +451,8 @@ class Workflow {
      * }
      * @endcode
      */
-    StreamingResult executeStreaming(LuaEngine& engine, const std::vector<RuleParameter>& parameters);
+    StreamingResult executeStreaming(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                     const std::stop_token& stopToken = {});
 
     // ========================================================================
     // Dependency Analysis
@@ -551,6 +593,17 @@ class Workflow {
     // ========================================================================
     // Internal Methods
     // ========================================================================
+
+    struct ExecutionPlan;
+    struct PlanCache;
+    static std::shared_ptr<PlanCache> makePlanCache();
+
+    /// The order and index of the rules. Reused until a rule is added, removed or
+    /// changed in a way that matters.
+    [[nodiscard]] std::shared_ptr<const ExecutionPlan> currentPlan() const;
+    [[nodiscard]] std::vector<std::vector<std::shared_ptr<Rule>>> computeDependencyLevels() const;
+
+    std::shared_ptr<PlanCache> planCache_ = makePlanCache();
 
     /**
      * @brief Build compilation levels for parallel compilation

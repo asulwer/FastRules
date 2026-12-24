@@ -211,6 +211,14 @@ struct RuleResult {
      */
     bool timedOut = false;
 
+    /**
+     * @brief Whether this rule was stopped, or not started, because the run was cancelled
+     *
+     * A rule that was not started has skipped set as well. A parent is also
+     * marked if one of its children was cancelled.
+     */
+    bool cancelled = false;
+
     // ========================================================================
     // Query Methods
     // ========================================================================

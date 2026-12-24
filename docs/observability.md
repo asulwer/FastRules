@@ -78,7 +78,8 @@ std::cout << "Executed:  " << c.totalRulesExecuted   << "\n"
           << "Failed:    " << c.totalRulesFailed     << "\n"
           << "Cached:    " << c.totalRulesCached      << "\n"
           << "Timed out: " << c.totalRulesTimedOut    << "\n"
-          << "Throttled: " << c.totalRulesRateLimited << "\n";
+          << "Throttled: " << c.totalRulesRateLimited << "\n"
+          << "Cancelled: " << c.totalRulesCancelled   << "\n";
 
 // Derived metrics
 std::cout << "Avg exec:  " << pc.getAverageExecutionTimeMs() << "ms\n"
@@ -92,8 +93,8 @@ pc.reset();   // zero all counters (e.g. between benchmark runs)
 
 `totalRulesExecuted`, `totalRulesSuccessful`, `totalRulesFailed`,
 `totalRulesSkipped`, `totalRulesCached`, `totalRulesTimedOut`,
-`totalRulesRateLimited`, `totalCompileCount`, `totalCompileFailures`, and
-`totalExecutionTimeNs`.
+`totalRulesRateLimited`, `totalRulesCancelled`, `totalCompileCount`,
+`totalCompileFailures`, and `totalExecutionTimeNs`.
 
 Because the counters are global, reset them at known boundaries when you want
 per-phase numbers rather than process lifetime totals.

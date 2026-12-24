@@ -66,6 +66,7 @@ struct RuleResult {
     std::optional<RuleException> exception;  // why the rule failed
     std::vector<RuleResult> childResults;
     bool timedOut = false;                   // failed because of its timeout
+    bool cancelled = false;                  // stopped by a std::stop_token
     // ...plus timing and metrics
 };
 ```

@@ -167,6 +167,8 @@ set(FASTRULES_CORE_SOURCES
     src/rule.cpp
     src/rule_context.cpp
     src/workflow.cpp
+    src/workflow_reloader.cpp
+    src/rule_template.cpp
     src/execution_tracer.cpp
     src/parameter_validator.cpp
     src/expression_validator.cpp
@@ -218,6 +220,8 @@ set(FASTRULES_PUBLIC_HEADERS
     include/fastrules/streaming_result.hpp
     include/fastrules/type_registry.hpp
     include/fastrules/workflow.hpp
+    include/fastrules/workflow_reloader.hpp
+    include/fastrules/rule_template.hpp
     include/fastrules/work_stealing_thread_pool.hpp  # Work-stealing thread pool
 )
 

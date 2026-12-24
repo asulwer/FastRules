@@ -64,6 +64,40 @@ namespace {
  * Thread-local ensures parallel execution doesn't interfere.
  */
 thread_local std::chrono::steady_clock::time_point* g_deadline = nullptr;
+
+/// The stop token of the Lua code running on this thread, if it has one, and
+/// whether the hook interrupted that code because of it. The flag matters when
+/// Lua catches the error with pcall, and when a stop is requested only after the
+/// code finished: a completed action must not be reported as cancelled.
+thread_local const std::stop_token* g_stopToken = nullptr;
+thread_local bool g_interrupted = false;
+
+/// The hook count of the main Lua thread before interruptLua() changed it, or 0.
+thread_local int g_normalHookCount = 0;
+
+/// Call the hook after every instruction from now on.
+void checkEveryInstruction(lua_State* L) {
+    lua_sethook(L, lua_gethook(L), lua_gethookmask(L), 1);
+}
+
+/// Stop the running Lua code by raising an error; called from the hook.
+///
+/// Lua code can catch the error. A loop around pcall would do so every time and
+/// never end, because the hook nearly always fires inside the pcall. Checking
+/// after every instruction makes it fire outside as well.
+void interruptLua(lua_State* L, const char* message) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+    lua_State* mainThread = lua_tothread(L, -1);
+    lua_pop(L, 1);
+    if (g_normalHookCount == 0) {
+        g_normalHookCount = lua_gethookcount(mainThread);
+    }
+    checkEveryInstruction(mainThread);
+    if (L != mainThread) {
+        checkEveryInstruction(L); // inside a coroutine
+    }
+    luaL_error(L, "%s", message);
+}
 } // namespace
 
 namespace fastrules {
@@ -306,6 +340,32 @@ struct DeadlineGuard {
     DeadlineGuard& operator=(const DeadlineGuard&) = delete;
 };
 
+// Sets the stop token for one evaluation. Without a token of its own, a nested
+// evaluation stays subject to the outer one, like the deadline.
+struct StopTokenGuard {
+    const std::stop_token* previousToken = g_stopToken;
+    bool previouslyInterrupted = g_interrupted;
+
+    explicit StopTokenGuard(const std::stop_token& token) {
+        if (token.stop_possible()) {
+            g_stopToken = &token;
+        }
+        g_interrupted = false;
+    }
+
+    ~StopTokenGuard() {
+        g_stopToken = previousToken;
+        // An interrupted nested evaluation interrupts the outer one too, even if
+        // a callback swallowed the error in between.
+        g_interrupted = previouslyInterrupted || (g_interrupted && previousToken != nullptr);
+    }
+
+    StopTokenGuard(const StopTokenGuard&) = delete;
+    StopTokenGuard& operator=(const StopTokenGuard&) = delete;
+    StopTokenGuard(StopTokenGuard&&) = delete;
+    StopTokenGuard& operator=(StopTokenGuard&&) = delete;
+};
+
 std::uint64_t LuaEngine::nextInstanceId() noexcept {
     // Starts at 1 so that 0 is never a valid id.
     static std::atomic<std::uint64_t> counter{0};
@@ -406,9 +466,13 @@ void LuaEngine::setupEnvironment() {
         [](lua_State* L2, lua_Debug* ar) {
             (void)ar;
             (void)L2;
+            if (g_stopToken != nullptr && g_stopToken->stop_requested()) {
+                g_interrupted = true;
+                interruptLua(L2, "execution cancelled");
+            }
             // Check if deadline has been exceeded
             if (g_deadline != nullptr && std::chrono::steady_clock::now() > *g_deadline) {
-                luaL_error(L2, "execution timed out");
+                interruptLua(L2, "execution timed out");
             }
         },
         LUA_MASKCOUNT, 1000);
@@ -872,6 +936,12 @@ void LuaEngine::runWithCleanup(const std::vector<RuleParameter>& parameters,
         error = std::current_exception();
     }
 
+    if (g_normalHookCount > 0) {
+        lua_State* L = backend_->state();
+        lua_sethook(L, lua_gethook(L), lua_gethookmask(L), g_normalHookCount);
+        g_normalHookCount = 0;
+    }
+
     // Clear object globals, also after an error: they point at caller data.
     for (const auto& param : parameters) {
         if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
@@ -879,8 +949,11 @@ void LuaEngine::runWithCleanup(const std::vector<RuleParameter>& parameters,
         }
     }
 
-    // The timeout hook can only stop Lua by raising a Lua error, which arrives
-    // here as an ordinary failure. Report it as what it is.
+    // The hook can only stop Lua by raising a Lua error, which arrives here as an
+    // ordinary failure. Report it as what it is.
+    if (g_interrupted) {
+        throw RuleCancelledException("Rule execution was cancelled");
+    }
     if (deadline != nullptr && timeout.has_value() && std::chrono::steady_clock::now() > *deadline) {
         throw RuleTimeoutException("Rule execution timed out after " + std::to_string(timeout->count()) + "ms");
     }
@@ -890,7 +963,7 @@ void LuaEngine::runWithCleanup(const std::vector<RuleParameter>& parameters,
 }
 
 bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
-                                   std::optional<std::chrono::milliseconds> timeout) {
+                                   std::optional<std::chrono::milliseconds> timeout, const std::stop_token& stopToken) {
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
 
     std::shared_lock<std::shared_mutex> lock(registryMutex_);
@@ -918,6 +991,7 @@ bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& pa
     std::chrono::steady_clock::time_point deadline;
     bool hasTimeout = timeout.has_value() && timeout->count() > 0;
     DeadlineGuard guard(&g_deadline);
+    const StopTokenGuard stopGuard(stopToken);
     if (hasTimeout) {
         deadline = std::chrono::steady_clock::now() + timeout.value();
         g_deadline = &deadline;
@@ -937,7 +1011,7 @@ bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& pa
 }
 
 void LuaEngine::executeAction(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
-                              std::optional<std::chrono::milliseconds> timeout) {
+                              std::optional<std::chrono::milliseconds> timeout, const std::stop_token& stopToken) {
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
 
     std::shared_lock<std::shared_mutex> lock(registryMutex_);
@@ -964,6 +1038,7 @@ void LuaEngine::executeAction(int ref, const std::vector<RuleParameter>& paramet
     std::chrono::steady_clock::time_point deadline;
     bool hasTimeout = timeout.has_value() && timeout->count() > 0;
     DeadlineGuard guard(&g_deadline);
+    const StopTokenGuard stopGuard(stopToken);
     if (hasTimeout) {
         deadline = std::chrono::steady_clock::now() + timeout.value();
         g_deadline = &deadline;

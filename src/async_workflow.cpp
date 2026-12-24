@@ -3,6 +3,7 @@
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/workflow.hpp"
+#include "run_rule.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -108,7 +109,8 @@ void AsyncWorkflow::waitForCompletion() {
 }
 
 std::vector<AsyncRuleResult> AsyncWorkflow::executeParallelAsync(LuaEngine& engine,
-                                                                 const std::vector<RuleParameter>& parameters) {
+                                                                 const std::vector<RuleParameter>& parameters,
+                                                                 const std::stop_token& stopToken) {
     if (!workflow_.isActive)
         return {};
 
@@ -117,56 +119,41 @@ std::vector<AsyncRuleResult> AsyncWorkflow::executeParallelAsync(LuaEngine& engi
 
     std::vector<AsyncRuleResult> allResults;
 
-    // Same levels and priority order as Workflow, including the dependencies of
-    // child rules.
-    const auto dependencyLevels = workflow_.buildDependencyLevels();
-
     // Shared context across dependency levels so rules can read results from
     // prior levels via context.getResult(...).
     RuleContext sharedContext;
 
-    for (const auto& level : dependencyLevels) {
-        std::vector<std::future<AsyncRuleResult>> futures;
-        futures.reserve(level.size());
-        std::vector<std::string> keys; // context key per future
-        keys.reserve(level.size());
-        std::vector<std::shared_ptr<RuleContext>> localContexts;
-        localContexts.reserve(level.size());
+    // Same levels and priority order as Workflow, including the dependencies of
+    // child rules.
+    for (const auto& level : workflow_.buildDependencyLevels()) {
+        struct Task {
+            std::shared_ptr<Rule> rule;
+            std::size_t index; ///< In allResults
+            std::future<AsyncRuleResult> future;
+        };
+        std::vector<Task> tasks;
+        tasks.reserve(level.size());
 
         for (const auto& rule : level) {
             if (!rule->isActive) {
-                AsyncRuleResult skip;
-                skip.result.ruleName = rule->name;
-                skip.result.skipped = true;
-                skip.result.success = true; // Skipped rules count as success
-                allResults.push_back(std::move(skip));
                 continue;
             }
 
             // Every dependency ran in an earlier level, so its outcome is known.
-            if (rule->dependsOnRuleName.has_value()) {
-                const auto dependency = sharedContext.getResult(*rule->dependsOnRuleName);
-                if (!dependency.has_value() || !dependency->isSuccess()) {
-                    AsyncRuleResult skip;
-                    skip.result.ruleName = rule->name;
-                    skip.result.ruleId = rule->id;
-                    skip.result.skipped = true;
-                    skip.result.exception = RuleException("Dependency failed: " + *rule->dependsOnRuleName);
-                    sharedContext.setResult(rule->resultKey(), skip.result);
-                    allResults.push_back(std::move(skip));
-                    continue;
-                }
+            allResults.emplace_back();
+            if (auto skipped = detail::resultWithoutRunning(*rule, sharedContext, stopToken)) {
+                sharedContext.setResult(rule->resultKey(), *skipped);
+                allResults.back().result = *std::move(skipped);
+                continue;
             }
 
             // Give each rule a copy of the shared context for reading prior
             // level results, while isolating its own writes.
             auto localCtx = std::make_shared<RuleContext>(sharedContext);
-            localContexts.push_back(localCtx);
-            keys.push_back(rule->resultKey());
-
-            futures.push_back(threadPool_->enqueue([this, parameters, rule, localCtx]() -> AsyncRuleResult {
+            auto future = threadPool_->enqueue([this, parameters, rule, localCtx, stopToken]() -> AsyncRuleResult {
                 AsyncRuleResult asyncResult;
                 asyncResult.result.ruleName = rule->name;
+                asyncResult.result.ruleId = rule->id;
 
                 LuaEngine* eng = acquireEngine();
                 if (!eng) {
@@ -176,7 +163,7 @@ std::vector<AsyncRuleResult> AsyncWorkflow::executeParallelAsync(LuaEngine& engi
                 }
 
                 try {
-                    asyncResult.result = rule->execute(*eng, *localCtx, parameters);
+                    asyncResult.result = rule->execute(*eng, *localCtx, parameters, stopToken);
                 } catch (...) {
                     asyncResult.result.success = false;
                     asyncResult.exception = std::current_exception();
@@ -184,14 +171,15 @@ std::vector<AsyncRuleResult> AsyncWorkflow::executeParallelAsync(LuaEngine& engi
 
                 releaseEngine(eng);
                 return asyncResult;
-            }));
+            });
+            tasks.push_back({rule, allResults.size() - 1, std::move(future)});
         }
 
-        for (size_t i = 0; i < futures.size(); ++i) {
-            allResults.push_back(futures[i].get());
+        for (auto& task : tasks) {
+            allResults[task.index] = task.future.get();
             // Merge this rule's result into the shared context so the next
             // dependency level can read it.
-            sharedContext.setResult(keys[i], allResults.back().result);
+            sharedContext.setResult(task.rule->resultKey(), allResults[task.index].result);
         }
     }
 

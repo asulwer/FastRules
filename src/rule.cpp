@@ -7,15 +7,13 @@
 #include "fastrules/rate_limiter.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
+#include "lua_literal.hpp"
+#include "run_rule.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
-#include <charconv>
 #include <chrono>
-#include <cmath>
 #include <functional>
-#include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -303,48 +301,6 @@ void publishResult(RuleContext& context, const Rule& rule, const RuleResult& res
         publishResult(context, *rule.childRules[i], result.childResults[i]);
     }
     context.setResult(rule.resultKey(), result);
-}
-
-/// Write a string as a Lua literal. Quotes, backslashes and brackets use decimal
-/// escapes because ExpressionValidator counts them without parsing strings.
-std::string luaString(std::string_view text) {
-    std::string out = "\"";
-    for (const char c : text) {
-        const auto uc = static_cast<unsigned char>(c);
-        if (uc < 0x20 || uc == 0x7F || std::string_view("\"'\\()[]{}").find(c) != std::string_view::npos) {
-            const std::string digits = std::to_string(static_cast<unsigned>(uc));
-            out += '\\' + std::string(3 - digits.size(), '0') + digits;
-        } else {
-            out += c;
-        }
-    }
-    return out + '"';
-}
-
-/// Write a number so that Lua reads back exactly the same value, whatever the
-/// process locale is.
-std::string luaNumber(double value) {
-    if (std::isnan(value)) {
-        return "(0/0)";
-    }
-    if (std::isinf(value)) {
-        return value > 0 ? "math.huge" : "-math.huge";
-    }
-    std::array<char, 32> buffer{};
-    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-    if (error != std::errc{}) {
-        throw RuleValidationException("Cannot write number for a rule predicate");
-    }
-    return {buffer.data(), end};
-}
-
-/// Accept `name`, `a.b.c` and `items[1]`; reject anything that could add code.
-std::string checkedParameter(const std::string& name) {
-    static const std::regex path(R"([A-Za-z_]\w*(\.[A-Za-z_]\w*|\[\d+\])*)", std::regex::ECMAScript);
-    if (!std::regex_match(name, path)) {
-        throw RuleValidationException("Invalid parameter name for a rule predicate: '" + name + "'");
-    }
-    return name;
 }
 
 } // namespace
@@ -762,7 +718,8 @@ void Rule::setFailure(RuleResult& result, const std::string& message, bool wasCa
     }
 }
 
-RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters) {
+RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                         const std::stop_token& stopToken) {
     auto log = fastrules::logger();
     std::string ruleName = !name.empty() ? name : std::to_string(id);
     log->trace("Executing rule {}", ruleName);
@@ -779,6 +736,10 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         skipped.success = false;
         skipped.skipped = true;
         return skipped;
+    }
+
+    if (stopToken.stop_requested()) {
+        return detail::skippedResult(*this, "Cancelled before the rule started", true);
     }
 
     // Look in the cache if cacheDuration is set. The key is built once, up
@@ -853,7 +814,12 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         // Step 1: Execute child rules (bottom-up / bubble-up)
         if (!childRules.empty()) {
             log->debug("Executing {} child rules for rule {}", childRules.size(), ruleName);
-            result.childResults = executeChildRules(engine, context, parameters);
+            result.childResults = executeChildRules(engine, context, parameters, stopToken);
+
+            if (std::any_of(result.childResults.begin(), result.childResults.end(),
+                            [](const RuleResult& child) { return child.cancelled; })) {
+                throw RuleCancelledException("A child rule was cancelled");
+            }
 
             // Preference: parent only evaluates if ALL children pass
             for (const auto& childResult : result.childResults) {
@@ -870,7 +836,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         // Step 2: Evaluate parent expression (only if all children passed)
         if (!expression.empty()) {
             log->trace("Evaluating expression for rule {}: {}", id, expression);
-            bool exprResult = evaluateExpression(engine, context, parameters);
+            bool exprResult = evaluateExpression(engine, context, parameters, stopToken);
             if (!exprResult) {
                 log->info("Rule {} expression evaluated to false", ruleName);
                 setFailure(result, "Expression evaluated to false");
@@ -882,8 +848,12 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
 
         // Step 3: Execute action (only if expression passed)
         if (!action.empty()) {
+            // Last chance to stop without side effects.
+            if (stopToken.stop_requested()) {
+                throw RuleCancelledException("Cancelled before the action started");
+            }
             log->trace("Executing action for rule {}: {}", id, action);
-            executeAction(engine, context, parameters);
+            executeAction(engine, context, parameters, stopToken);
         }
 
         result.success = true;
@@ -897,6 +867,13 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         result.exception = RuleException(ex.what());
         context.setLastError(resultKey(), "Rate limit exceeded: " + std::string(ex.what()));
         PerformanceCounters::instance().recordExecution(false, false, false, false, true);
+    } catch (const RuleCancelledException& ex) {
+        log->info("Rule {} cancelled: {}", ruleName, ex.what());
+        result.success = false;
+        result.cancelled = true;
+        result.exception = RuleException(ex.what());
+        context.setLastError(resultKey(), "Cancelled: " + std::string(ex.what()));
+        PerformanceCounters::instance().recordCancellation();
     } catch (const RuleTimeoutException& ex) {
         log->error("Timeout in rule {}: {}", ruleName, ex.what());
         result.success = false;
@@ -934,14 +911,17 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     // Store result in context for dependency access
     context.setResult(resultKey(), result);
 
-    // Store in cache if applicable
-    storeInCache(cacheKey, result);
+    // Store in cache if applicable. A cancelled rule has no outcome to remember.
+    if (!result.cancelled) {
+        storeInCache(cacheKey, result);
+    }
 
     return result;
 }
 
 std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& context,
-                                                const std::vector<RuleParameter>& parameters) {
+                                                const std::vector<RuleParameter>& parameters,
+                                                const std::stop_token& stopToken) {
     // Results stay in declaration order, even when a dependency runs first.
     std::vector<RuleResult> results(childRules.size());
     const ChildPlan plan = planChildren(childRules);
@@ -964,13 +944,9 @@ std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& 
         }
 
         if (dependencyMet) {
-            result = child.execute(engine, context, parameters);
+            result = child.execute(engine, context, parameters, stopToken);
         } else {
-            result.ruleName = child.name;
-            result.ruleId = child.id;
-            result.executedAt = std::chrono::steady_clock::now();
-            result.skipped = true;
-            result.exception = RuleException("Dependency failed: " + *child.dependsOnRuleName);
+            result = detail::skippedResult(child, "Dependency failed: " + *child.dependsOnRuleName);
         }
 
         // Key off the child Rule (not result.ruleName) so unnamed children get
@@ -988,20 +964,22 @@ void Rule::setTimeout(std::chrono::milliseconds to) {
     timeout = to;
 }
 
-bool Rule::evaluateExpression(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters) {
+bool Rule::evaluateExpression(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                              const std::stop_token& stopToken) {
     auto ref = getExpressionRef(engine);
     if (ref == -1) {
         return true; // No expression = pass
     }
-    return engine.evaluateExpression(ref, parameters, context, timeout);
+    return engine.evaluateExpression(ref, parameters, context, timeout, stopToken);
 }
 
-void Rule::executeAction(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters) {
+void Rule::executeAction(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                         const std::stop_token& stopToken) {
     auto ref = getActionRef(engine);
     if (ref == -1) {
         return;
     }
-    engine.executeAction(ref, parameters, context, timeout);
+    engine.executeAction(ref, parameters, context, timeout, stopToken);
 }
 
 int Rule::getExpressionRef(LuaEngine& engine) {
@@ -1029,35 +1007,35 @@ int Rule::getActionRef(LuaEngine& engine) {
 Rule Rule::isNotNull(const std::string& parameterName, const std::string& description) {
     Rule rule;
     rule.description = description.empty() ? parameterName + " is not null" : description;
-    rule.expression = "isNotNull(" + checkedParameter(parameterName) + ")";
+    rule.expression = "isNotNull(" + detail::checkedName(parameterName) + ")";
     return rule;
 }
 
 Rule Rule::greaterThan(const std::string& parameterName, double value, const std::string& description) {
     Rule rule;
-    rule.description = description.empty() ? parameterName + " > " + luaNumber(value) : description;
-    rule.expression = checkedParameter(parameterName) + " > " + luaNumber(value);
+    rule.description = description.empty() ? parameterName + " > " + detail::luaNumber(value) : description;
+    rule.expression = detail::checkedName(parameterName) + " > " + detail::luaNumber(value);
     return rule;
 }
 
 Rule Rule::lessThan(const std::string& parameterName, double value, const std::string& description) {
     Rule rule;
-    rule.description = description.empty() ? parameterName + " < " + luaNumber(value) : description;
-    rule.expression = checkedParameter(parameterName) + " < " + luaNumber(value);
+    rule.description = description.empty() ? parameterName + " < " + detail::luaNumber(value) : description;
+    rule.expression = detail::checkedName(parameterName) + " < " + detail::luaNumber(value);
     return rule;
 }
 
 Rule Rule::equals(const std::string& parameterName, const std::string& value, const std::string& description) {
     Rule rule;
     rule.description = description.empty() ? parameterName + " == " + value : description;
-    rule.expression = checkedParameter(parameterName) + " == " + luaString(value);
+    rule.expression = detail::checkedName(parameterName) + " == " + detail::luaString(value);
     return rule;
 }
 
 Rule Rule::matchesRegex(const std::string& parameterName, const std::string& pattern, const std::string& description) {
     Rule rule;
     rule.description = description.empty() ? parameterName + " matches " + pattern : description;
-    rule.expression = "matchesRegex(" + checkedParameter(parameterName) + ", " + luaString(pattern) + ")";
+    rule.expression = "matchesRegex(" + detail::checkedName(parameterName) + ", " + detail::luaString(pattern) + ")";
     return rule;
 }
 
@@ -1065,7 +1043,7 @@ Rule Rule::contains(const std::string& parameterName, const std::string& substri
     Rule rule;
     rule.description = description.empty() ? parameterName + " contains " + substring : description;
     rule.expression =
-        "string.find(" + checkedParameter(parameterName) + ", " + luaString(substring) + ", 1, true) ~= nil";
+        "string.find(" + detail::checkedName(parameterName) + ", " + detail::luaString(substring) + ", 1, true) ~= nil";
     return rule;
 }
 
