@@ -14,8 +14,8 @@ RuleTemplate minimumAge(*Rule::create(0, "{entity}.age >= {minAge}")
                              .withName("{entity}-min-age")
                              .build());
 
-auto driver = minimumAge.instantiate(1, {{"entity", TemplateValue::name("driver")}, {"minAge", 18}});
-auto renter = minimumAge.instantiate(2, {{"entity", TemplateValue::name("renter")}, {"minAge", 25}});
+auto driver = minimumAge.instantiate(1, { {"entity", TemplateValue::name("driver")}, {"minAge", 18} });
+auto renter = minimumAge.instantiate(2, { {"entity", TemplateValue::name("renter")}, {"minAge", 25} });
 // driver->expression == "driver.age >= 18", driver->name == "driver-min-age"
 ```
 
