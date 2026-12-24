@@ -72,6 +72,8 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
   frame owns the workflow outright, so it cannot dangle.
 
 ### Fixed
+- Conan passes its version to CMake early enough, so the code in a package reports the
+  same version as the package.
 - **Lua code that catches errors in a loop can no longer outlast its timeout.** `pcall`
   in a loop swallowed the timeout every time, so the rule never ended.
 - `Workflow::toGraph` escapes quotes and writes valid attributes for inactive rules

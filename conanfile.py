@@ -93,7 +93,6 @@ class FastRulesConan(ConanFile):
         deps = CMakeDeps(self)
         deps.generate()
         tc = CMakeToolchain(self)
-        tc.variables["FASTRULES_VERSION"] = str(self.version)
         tc.variables["FASTRULES_BUILD_TESTS"] = self.options.with_tests
         tc.variables["FASTRULES_BUILD_EXAMPLES"] = False
         tc.variables["FASTRULES_BUILD_EXTENSIONS"] = self.options.with_json or self.options.with_xml or self.options.with_db
@@ -103,7 +102,9 @@ class FastRulesConan(ConanFile):
 
     def build(self):
         cmake = CMake(self)
-        cmake.configure()
+        # On the command line, not in the toolchain: CMake reads the toolchain in
+        # project(), and the version is needed before that.
+        cmake.configure(variables={"FASTRULES_VERSION": str(self.version)})
         cmake.build()
 
     def package(self):
