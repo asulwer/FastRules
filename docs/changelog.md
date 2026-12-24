@@ -16,6 +16,11 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.24-2] - 2026-12-24
+
+The JSON, XML and database extensions work with FetchContent, and each can be built
+without the others. The Conan recipe is gone.
+
 ## [2026.12.24-1] - 2026-12-24
 
 An installed FastRules, such as the download of a release, works with
@@ -176,7 +181,8 @@ See [Migration Guide](migration.md) for detailed upgrade instructions.
 
 ---
 
-[Unreleased]: https://github.com/asulwer/FastRules/compare/2026.12.24-1...HEAD
+[Unreleased]: https://github.com/asulwer/FastRules/compare/2026.12.24-2...HEAD
+[2026.12.24-2]: https://github.com/asulwer/FastRules/compare/2026.12.24-1...2026.12.24-2
 [2026.12.24-1]: https://github.com/asulwer/FastRules/compare/2026.12.24...2026.12.24-1
 [2026.12.24]: https://github.com/asulwer/FastRules/releases/tag/2026.12.24
 [0.2.0]: https://github.com/asulwer/FastRules/compare/v0.1.0...v0.2.0
