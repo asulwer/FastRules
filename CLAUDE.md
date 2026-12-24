@@ -191,8 +191,12 @@ CI (`.github/workflows/`) runs on push/PR to `master`:
 
 Before pushing, ensure: tests pass, no new compiler warnings (treated seriously
 on GCC/Clang/MSVC `/W4`), clang-format clean, and `CHANGELOG.md` updated under
-`[Unreleased]` for user-visible changes (Keep a Changelog + SemVer; project
-version is `0.2.0` in `CMakeLists.txt`).
+`[Unreleased]` for user-visible changes (Keep a Changelog).
+
+**Versions** are `1.0.<yyMMdd>.<HHmm>`, the UTC time of the checked-out commit, in the
+format of RoslynRules. `cmake/Version.cmake` generates them; never write one by hand.
+`<fastrules/version.hpp>` is generated from it. Releases are tagged by date, such as
+`2026.12.23` or `2026.12.23-1`.
 
 ## Git Workflow for This Repo
 

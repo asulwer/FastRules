@@ -15,6 +15,7 @@ CMakeFiles/
 CMakeCache.txt
 *.cmake
 !cmake/*.cmake
+!tests/cmake/*.cmake
 CTestTestfile.cmake
 
 # Visual Studio user settings

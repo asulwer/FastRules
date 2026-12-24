@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.28)
-project(fastrules VERSION 0.2.0 LANGUAGES C CXX)
+
+# The version is the date and time of the source; see cmake/Version.cmake.
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/Version.cmake")
+fastrules_get_project_version("${CMAKE_CURRENT_LIST_DIR}" FASTRULES_PROJECT_VERSION)
+project(fastrules VERSION ${FASTRULES_PROJECT_VERSION} LANGUAGES C CXX)
+message(STATUS "FastRules version ${PROJECT_VERSION}")
 
 # CMP0091: MSVC runtime library flags are selected by the MSVC_RUNTIME_LIBRARY target property
 # Must be set before any targets are created
@@ -264,9 +269,14 @@ if(FASTRULES_BUILD_TESTS AND MSVC)
     target_link_options(fastrules PRIVATE /DEBUG)
 endif()
 
+# <fastrules/version.hpp>. Rewritten only when the version changes.
+set(FASTRULES_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file(cmake/version.hpp.in "${FASTRULES_GENERATED_DIR}/fastrules/version.hpp" @ONLY)
+
 target_include_directories(fastrules
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${FASTRULES_GENERATED_DIR}
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -334,6 +344,9 @@ if(FASTRULES_BUILD_TESTS)
     endif()
 
     add_test(NAME fastrules_tests COMMAND fastrules_tests)
+    target_compile_definitions(fastrules_tests PRIVATE FASTRULES_CMAKE_VERSION="${PROJECT_VERSION}")
+    add_test(NAME version_generation
+        COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_version.cmake")
 
     # === Coverage target (created with tests) ===
     if(MSVC)
@@ -519,6 +532,14 @@ install(TARGETS fastrules
 # Install headers
 install(DIRECTORY include/fastrules
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(FILES
+    include/fastrules.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(FILES
+    "${FASTRULES_GENERATED_DIR}/fastrules/version.hpp"
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/fastrules
 )
 
 # Install third-party headers (fetched deps are part of the build)

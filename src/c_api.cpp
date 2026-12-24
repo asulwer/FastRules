@@ -7,6 +7,7 @@
 
 #include <fastrules.hpp>
 #include <fastrules/fastrules.h>
+#include <fastrules/version.hpp>
 
 #include <cerrno>
 #include <cstdlib>
@@ -638,7 +639,7 @@ fastrules_error_t fastrules_add_object_param(fastrules_engine_t engine, const ch
 // ============================================================================
 
 const char* fastrules_get_version(void) {
-    return "0.2.0";
+    return FASTRULES_VERSION;
 }
 
 } // extern "C"

@@ -41,8 +41,10 @@ MINGW* | MSYS* | CYGWIN*)
 esac
 command -v cmake >/dev/null 2>&1 || refuse "cmake was not found"
 
+# The version is normally the time of the commit, which does not exist yet. A fixed
+# one also avoids rebuilding everything that includes it on every run.
 set -- -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON \
-    -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+    -DFETCHCONTENT_UPDATES_DISCONNECTED=ON -DFASTRULES_VERSION=1.0.0.0
 targets="fastrules_tests fastrules-json-tests fastrules-xml-tests"
 if [ -n "$vcpkg" ]; then
     set -- "$@" "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" \

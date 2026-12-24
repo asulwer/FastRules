@@ -3,7 +3,8 @@
 All notable changes to FastRules will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
@@ -21,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RuleResult::timedOut` tells a timeout from other failures (#22).
 
 ### Changed
+- **Versions are generated from the date**, in the same format as RoslynRules:
+  `1.0.<yyMMdd>.<HHmm>`, the UTC time of the source's last commit. CMake, Conan, the C API
+  and the `FASTRULES_VERSION` macros all use it; some of them still said 0.1.0. The macros
+  now include `FASTRULES_VERSION` as text and `FASTRULES_VERSION_BUILD`, and are also in
+  `<fastrules/version.hpp>`.
 - **All execution methods return the same results in the same order.** A rule whose
   dependency did not succeed is returned with `skipped = true`; `execute` used to leave
   it out, and `executeParallel` reported a failure. `AsyncWorkflow` no longer returns
