@@ -105,6 +105,7 @@ std::ofstream("rules.xml") << xml;
 | `expression` | — | No | Lua expression (passes if missing) |
 | `action` | — | No | Lua action |
 | `dependsOnRuleName` | — | No | Name of the rule that must pass first |
+| `dependsOnRuleId` | — | No | The same, by id. Set only one of the two |
 | `childRules` | — | No | Contains nested `rule` elements |
 
 ## Error Handling

@@ -61,12 +61,18 @@ int main() {
     check("xml", passes(xml));
 #endif
 #ifdef USE_DB
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
-    DbConnectionFactory::initializeSchema(session);
-    DbWorkflowRepository repository(session);
-    repository.save(workflow);
-    auto db = repository.findById(1);
-    check("db", db.has_value() && passes(*db));
+    try {
+        auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+        DbConnectionFactory::initializeSchema(session);
+        DbWorkflowRepository repository(session);
+        repository.save(workflow);
+        auto db = repository.findById(1);
+        check("db", db.has_value() && passes(*db));
+    } catch (const soci::soci_error& e) {
+        // Built for another database only. There is no server here, but it links.
+        std::cout << "db: SQLite is not available: " << e.what() << "\n";
+        check("db links", !DB_HAS_SQLITE);
+    }
 #endif
 
     return failures;

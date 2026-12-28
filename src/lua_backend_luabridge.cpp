@@ -3,11 +3,12 @@
 #include "fastrules/lua_backend.hpp"
 #include "fastrules/type_registry.hpp"
 #include <LuaBridge/LuaBridge.h>
+#include <algorithm>
 #include <any>
-#include <cstring>
+#include <cstddef>
 #include <lua.hpp>
-#include <new>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -288,10 +289,11 @@ class LuaBridgeValue : public LuaValue {
 // ============================================================================
 // Helper: push std::any onto Lua stack
 // ============================================================================
-static void pushAny(lua_State* L, const std::any& value) {
+/// Returns false, after pushing nil, if Lua has no equivalent for the type.
+static bool pushAny(lua_State* L, const std::any& value) {
     if (!value.has_value()) {
         lua_pushnil(L);
-        return;
+        return true;
     }
     const std::type_info& type = value.type();
     if (type == typeid(bool)) {
@@ -319,10 +321,186 @@ static void pushAny(lua_State* L, const std::any& value) {
         lua_pushlstring(L, str.c_str(), str.length());
     } else if (type == typeid(const char*)) {
         lua_pushstring(L, std::any_cast<const char*>(value));
+    } else if (type == typeid(void*)) {
+        lua_pushlightuserdata(L, std::any_cast<void*>(value));
     } else {
         lua_pushnil(L);
+        return type == typeid(std::nullptr_t);
+    }
+    return true;
+}
+
+// ============================================================================
+// Registered types
+// ============================================================================
+namespace {
+
+/// A registered type as the Lua functions below see it. They hold pointers to it
+/// and its members, so it is never changed and lives as long as the Lua state.
+struct BoundType {
+    TypeDescriptor descriptor;
+    const bool* strict = nullptr;
+    int metatable = LUA_NOREF;
+};
+
+/// The userdata that represents an object parameter. Kept, because rules run over
+/// and over with the same parameters.
+struct BoundObject {
+    const BoundType* type = nullptr;
+    void** object = nullptr; ///< Null while no rule is running
+    int ref = LUA_NOREF;
+};
+
+struct ObjectSlot {
+    std::vector<BoundObject> objects; ///< More than one if a callback runs rules on the same engine
+    std::size_t used = 0;
+};
+
+/// Compiled code that is running.
+struct ActiveRun {
+    std::size_t firstParameter; ///< Where its parameters start
+    const std::vector<std::string>* optionalNames;
+};
+
+/// A parameter that is currently set.
+struct BoundParameter {
+    const std::string* name;
+    ObjectSlot* slot; ///< Null for a plain value
+    bool isUsable;
+};
+
+const char* describeType(const std::string_view luaType) {
+    if (luaType == "enum") {
+        return "a value of its enum";
+    }
+    if (luaType == "int") {
+        return "a whole number that fits";
+    }
+    if (luaType == "double") {
+        return "a number";
+    }
+    if (luaType == "bool") {
+        return "true or false";
+    }
+    return luaType == "string" ? "text" : "a type that rules can use";
+}
+
+/// Push a description of a value for an error message.
+const char* describeValue(lua_State* L, int index) {
+    switch (lua_type(L, index)) {
+    case LUA_TNIL:
+    case LUA_TNONE:
+        return lua_pushliteral(L, "nil");
+    case LUA_TSTRING:
+        return lua_pushfstring(L, "text '%s'", lua_tostring(L, index));
+    case LUA_TNUMBER:
+    case LUA_TBOOLEAN:
+        return luaL_tolstring(L, index, nullptr);
+    default:
+        return lua_pushfstring(L, "a %s", luaL_typename(L, index));
     }
 }
+
+/// Whether the value at an index fits a TypeField or TypeArgument.
+template<typename Target>
+bool accepts(const Target& target, lua_State* L, int index) {
+    return target.accepts(L, index)
+           && (target.enumeration == nullptr || target.enumeration->contains(lua_tointeger(L, index)));
+}
+
+// luaL_error() does not return and skips destructors, so the functions below hold
+// no objects that have one.
+
+/// Upvalues: table of members, BoundType. Arguments: object, key.
+int readMember(lua_State* L) {
+    const auto* object = static_cast<void* const*>(lua_touserdata(L, 1));
+    const auto* type = static_cast<const BoundType*>(lua_touserdata(L, lua_upvalueindex(2)));
+    const char* typeName = type->descriptor.name.c_str();
+    if (object == nullptr || *object == nullptr) {
+        if (*type->strict) {
+            return luaL_error(L, "this %s is only available while its rule runs", typeName);
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_settop(L, 2);
+    lua_pushvalue(L, 2);
+    lua_rawget(L, lua_upvalueindex(1));
+    if (lua_islightuserdata(L, -1)) {
+        const auto* field = static_cast<const TypeField*>(lua_touserdata(L, -1));
+        field->push(L, static_cast<const char*>(*object) + field->offset);
+    } else if (lua_isnil(L, -1) && *type->strict) {
+        return luaL_error(L, "%s has no field or method '%s'", typeName, luaL_tolstring(L, 2, nullptr));
+    }
+    return 1; // the field, a method, or nil
+}
+
+/// Upvalues as for readMember. Arguments: object, key, value.
+int writeMember(lua_State* L) {
+    const auto* object = static_cast<void* const*>(lua_touserdata(L, 1));
+    const auto* type = static_cast<const BoundType*>(lua_touserdata(L, lua_upvalueindex(2)));
+    const char* typeName = type->descriptor.name.c_str();
+    if (object == nullptr || *object == nullptr) {
+        return *type->strict ? luaL_error(L, "this %s is only available while its rule runs", typeName) : 0;
+    }
+    lua_pushvalue(L, 2);
+    lua_rawget(L, lua_upvalueindex(1));
+    if (!lua_islightuserdata(L, -1)) {
+        if (*type->strict) {
+            const char* format = lua_isnil(L, -1) ? "%s has no field '%s'" : "%s.%s is a method and cannot be set";
+            return luaL_error(L, format, typeName, luaL_tolstring(L, 2, nullptr));
+        }
+        return 0;
+    }
+    const auto* field = static_cast<const TypeField*>(lua_touserdata(L, -1));
+    if (*type->strict && !accepts(*field, L, 3)) {
+        return luaL_error(L, "%s.%s must be %s, but got %s", typeName, field->name.c_str(),
+                          describeType(field->luaType), describeValue(L, 3));
+    }
+    field->store(L, 3, static_cast<char*>(*object) + field->offset);
+    return 0;
+}
+
+/// Upvalues: TypeMethod, BoundType. Arguments: object, then those of the method.
+int callMethod(lua_State* L) {
+    const auto* method = static_cast<const TypeMethod*>(lua_touserdata(L, lua_upvalueindex(1)));
+    const auto* type = static_cast<const BoundType*>(lua_touserdata(L, lua_upvalueindex(2)));
+    const auto* object = static_cast<void* const*>(lua_touserdata(L, 1));
+    if (object == nullptr || *object == nullptr) {
+        return *type->strict ? luaL_error(L, "call the method %s of %s with a colon: object:%s(...)",
+                                          method->name.c_str(), type->descriptor.name.c_str(), method->name.c_str())
+                             : 0;
+    }
+    if (*type->strict) {
+        for (std::size_t i = 0; i < method->arguments.size(); ++i) {
+            const TypeArgument& argument = method->arguments[i];
+            const int index = static_cast<int>(i) + 2;
+            if (!accepts(argument, L, index)) {
+                return luaL_error(L, "argument %d of %s:%s must be %s, but got %s", index - 1,
+                                  type->descriptor.name.c_str(), method->name.c_str(), describeType(argument.luaType),
+                                  describeValue(L, index));
+            }
+        }
+    }
+    return method->invoker(*object, L);
+}
+
+/// The metatable of an enum. Upvalues: table of values, name, strict flag.
+int readEnum(lua_State* L) {
+    lua_pushvalue(L, 2);
+    lua_rawget(L, lua_upvalueindex(1));
+    if (lua_isnil(L, -1) && *static_cast<const bool*>(lua_touserdata(L, lua_upvalueindex(3)))) {
+        return luaL_error(L, "%s has no value '%s'", lua_tostring(L, lua_upvalueindex(2)),
+                          luaL_tolstring(L, 2, nullptr));
+    }
+    return 1;
+}
+
+int writeEnum(lua_State* L) {
+    return luaL_error(L, "%s is an enum and cannot be changed", lua_tostring(L, lua_upvalueindex(1)));
+}
+
+} // namespace
 
 // ============================================================================
 // LuaBridge3Backend implementation
@@ -343,12 +521,46 @@ struct LuaBridge3Backend::Impl {
     // name -> slot in actionHandlers_. Without this, every bindActions() call
     // appended a fresh copy of every handler and the vector grew without bound.
     std::unordered_map<std::string, int> actionHandlerIds_;
-    // Stable copies of bound TypeMethods, keyed "<metatable>::<method>".
-    // Metatables hold raw pointers to these as light userdata, so they must
-    // not move. Pointing directly at TypeRegistry's vector was unsafe:
-    // re-registering a type replaces that vector and leaves the metatable
-    // holding dangling pointers.
-    std::unordered_map<std::string, std::unique_ptr<TypeMethod>> boundMethods_;
+    // Copies of the registered types. Registering a type again adds a new copy,
+    // because Lua may still hold pointers to the old one.
+    std::vector<std::unique_ptr<BoundType>> types_;
+    std::unordered_map<const TypeDescriptor*, const BoundType*> currentTypes_;
+    const TypeRegistry* boundRegistry_ = nullptr;
+    std::uint64_t boundRevision_ = 0;
+
+    bool strict_ = true;
+    std::vector<BoundParameter> parameters_; // of all runs in progress
+    std::vector<ActiveRun> runs_;
+    std::unordered_map<std::string, ObjectSlot> objects_;
+
+    /// Forget everything that refers to the Lua state.
+    void clearBindings() {
+        types_.clear();
+        currentTypes_.clear();
+        boundRegistry_ = nullptr;
+        boundRevision_ = 0;
+        parameters_.clear();
+        runs_.clear();
+        objects_.clear();
+    }
+
+    void pushGlobal(std::string_view name) const {
+        // Without metamethods: those report unknown names as errors.
+        lua_pushglobaltable(L);
+        lua_pushlstring(L, name.data(), name.size());
+        lua_rawget(L, -2);
+        lua_remove(L, -2);
+    }
+
+    /// Called by Lua for a global that is nil. Upvalue: this.
+    static int unknownGlobal(lua_State* L);
+
+    [[noreturn]] void throwError(const char* what) const {
+        const char* message = lua_tostring(L, -1);
+        std::string error = std::string(what) + (message != nullptr ? message : "Unknown error");
+        lua_pop(L, 1);
+        throw std::runtime_error(error);
+    }
     // Shared with every LuaBridgeValue handed out; set to false just before
     // lua_close() so stale values cannot touch a destroyed state.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
@@ -387,6 +599,14 @@ void LuaBridge3Backend::openLibraries() {
     lua_pushlightuserdata(pImpl_->L, const_cast<char*>(&kBackendPtrKey));
     lua_pushlightuserdata(pImpl_->L, this);
     lua_rawset(pImpl_->L, LUA_REGISTRYINDEX);
+
+    lua_pushglobaltable(pImpl_->L);
+    lua_newtable(pImpl_->L);
+    lua_pushlightuserdata(pImpl_->L, pImpl_.get());
+    lua_pushcclosure(pImpl_->L, &Impl::unknownGlobal, 1);
+    lua_setfield(pImpl_->L, -2, "__index");
+    lua_setmetatable(pImpl_->L, -2);
+    lua_pop(pImpl_->L, 1);
 }
 
 // Fetch the backend pointer stashed by openLibraries(). Returns nullptr if
@@ -430,8 +650,6 @@ void LuaBridge3Backend::reset() {
     // too so handler IDs restart from 0 and stale handlers are not retained.
     pImpl_->actionHandlers_.clear();
     pImpl_->actionHandlerIds_.clear();
-    // Metatables referencing these are destroyed with the old state.
-    pImpl_->boundMethods_.clear();
 
     // Retire the old liveness flag so any LuaValue still referencing the state
     // we are about to close becomes inert, then install a fresh flag for the
@@ -440,6 +658,7 @@ void LuaBridge3Backend::reset() {
     pImpl_->alive = std::make_shared<bool>(true);
 
     lua_close(pImpl_->L);
+    pImpl_->clearBindings();
     pImpl_->L = luaL_newstate();
     if (!pImpl_->L) {
         throw std::runtime_error("Failed to create replacement Lua state during reset");
@@ -491,74 +710,92 @@ void LuaBridge3Backend::compileAction(const std::string& id, const std::string& 
     pImpl_->compiled_[id] = ref;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::evaluate(const std::string& id,
-                                                      const std::vector<std::pair<std::string, std::any>>& params) {
-    auto it = pImpl_->compiled_.find(id);
+int LuaBridge3Backend::chunkHandle(const std::string& id) const {
+    const auto it = pImpl_->compiled_.find(id);
     if (it == pImpl_->compiled_.end()) {
-        throw std::runtime_error("Expression not compiled: " + id);
+        throw std::runtime_error("Not compiled: " + id);
     }
+    return it->second;
+}
 
-    // Set parameters as globals
-    for (const auto& [name, value] : params) {
-        pushAny(pImpl_->L, value);
-        lua_setglobal(pImpl_->L, name.c_str());
+bool LuaBridge3Backend::evaluate(int handle) {
+    lua_State* L = pImpl_->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
+    if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
+        pImpl_->throwError("Expression evaluation failed: ");
     }
-
-    // Push compiled function onto stack
-    lua_rawgeti(pImpl_->L, LUA_REGISTRYINDEX, it->second);
-
-    // Call it
-    int status = lua_pcall(pImpl_->L, 0, 1, 0);
-
-    // Clear parameter globals
-    for (const auto& [name, _] : params) {
-        lua_pushnil(pImpl_->L);
-        lua_setglobal(pImpl_->L, name.c_str());
-    }
-
-    if (status != LUA_OK) {
-        const char* msg = lua_tostring(pImpl_->L, -1);
-        std::string error = msg ? msg : "Unknown error";
-        lua_pop(pImpl_->L, 1);
-        throw std::runtime_error("Expression evaluation failed: " + error);
-    }
-
-    auto result = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
-    lua_pop(pImpl_->L, 1); // pop result
+    const bool result = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
     return result;
 }
 
-void LuaBridge3Backend::executeAction(const std::string& id,
-                                      const std::vector<std::pair<std::string, std::any>>& params) {
-    auto it = pImpl_->compiled_.find(id);
-    if (it == pImpl_->compiled_.end()) {
-        throw std::runtime_error("Action not compiled: " + id);
+void LuaBridge3Backend::executeAction(int handle) {
+    lua_State* L = pImpl_->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
+    if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
+        pImpl_->throwError("Action execution failed: ");
     }
+}
 
-    // Set parameters as globals
-    for (const auto& [name, value] : params) {
-        pushAny(pImpl_->L, value);
-        lua_setglobal(pImpl_->L, name.c_str());
-    }
+void LuaBridge3Backend::setStrict(bool strict) {
+    pImpl_->strict_ = strict;
+}
 
-    // Push compiled function onto stack
-    lua_rawgeti(pImpl_->L, LUA_REGISTRYINDEX, it->second);
+void LuaBridge3Backend::beginRun(const std::vector<std::string>& optionalNames) {
+    pImpl_->runs_.push_back({pImpl_->parameters_.size(), &optionalNames});
+}
 
-    // Call it
-    int status = lua_pcall(pImpl_->L, 0, 0, 0);
-
-    // Clear parameter globals
-    for (const auto& [name, _] : params) {
+void LuaBridge3Backend::endRun() {
+    const std::size_t first = pImpl_->runs_.back().firstParameter;
+    pImpl_->runs_.pop_back();
+    while (pImpl_->parameters_.size() > first) {
+        const BoundParameter& parameter = pImpl_->parameters_.back();
         lua_pushnil(pImpl_->L);
-        lua_setglobal(pImpl_->L, name.c_str());
+        lua_setglobal(pImpl_->L, parameter.name->c_str());
+        if (parameter.slot != nullptr) {
+            *parameter.slot->objects[--parameter.slot->used].object = nullptr;
+        }
+        pImpl_->parameters_.pop_back();
     }
+}
 
-    if (status != LUA_OK) {
-        const char* msg = lua_tostring(pImpl_->L, -1);
-        std::string error = msg ? msg : "Unknown error";
-        lua_pop(pImpl_->L, 1);
-        throw std::runtime_error("Action execution failed: " + error);
+void LuaBridge3Backend::setContextFunction(int (*getResult)(lua_State*)) {
+    lua_State* L = pImpl_->L;
+    pImpl_->pushGlobal("context");
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setglobal(L, "context");
     }
+    lua_pushliteral(L, "getResult");
+    lua_pushcfunction(L, getResult);
+    lua_rawset(L, -3);
+    lua_pop(L, 1);
+}
+
+int LuaBridge3Backend::Impl::unknownGlobal(lua_State* L) {
+    const auto* self = static_cast<const Impl*>(lua_touserdata(L, lua_upvalueindex(1)));
+    if (self->strict_ && !self->runs_.empty()) {
+        const char* name = luaL_tolstring(L, 2, nullptr);
+        const ActiveRun& run = self->runs_.back();
+        for (std::size_t i = run.firstParameter; i < self->parameters_.size(); ++i) {
+            const BoundParameter& parameter = self->parameters_[i];
+            if (*parameter.name == name) {
+                if (!parameter.isUsable) {
+                    return luaL_error(L, "parameter '%s' has a C++ type that rules cannot use", name);
+                }
+                lua_pushnil(L);
+                return 1;
+            }
+        }
+        const auto& optional = *run.optionalNames;
+        if (std::none_of(optional.begin(), optional.end(), [name](const std::string& o) { return o == name; })) {
+            return luaL_error(L, "unknown name '%s'", name);
+        }
+    }
+    lua_pushnil(L);
+    return 1;
 }
 
 void* LuaBridge3Backend::createCoroutine(const std::string& id) {
@@ -666,7 +903,7 @@ void LuaBridge3Backend::setGlobal(const std::string& name, const LuaValue& value
 }
 
 std::unique_ptr<LuaValue> LuaBridge3Backend::getGlobal(const std::string& name) {
-    lua_getglobal(pImpl_->L, name.c_str());
+    pImpl_->pushGlobal(name);
     auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
@@ -855,225 +1092,71 @@ std::unique_ptr<LuaValue> LuaBridge3Backend::createTable() {
 }
 
 // ============================================================================
-// Type / Action binding -- stubs for now (full implementation later)
+// Type / Action binding
 // ============================================================================
 
 void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
-    if (!registry)
+    if (registry == nullptr || (registry == pImpl_->boundRegistry_ && registry->revision() == pImpl_->boundRevision_)) {
         return;
+    }
+    pImpl_->boundRegistry_ = registry;
+    pImpl_->boundRevision_ = registry->revision();
+    pImpl_->currentTypes_.clear();
 
-    for (const auto& [typeIndex, desc] : registry->allTypes()) {
-        // Create a metatable for this type
-        std::string mtName = "__fastrules_mt_" + desc.name;
-        luaL_newmetatable(pImpl_->L, mtName.c_str());
-
-        // Store type descriptor pointer as upvalue (in registry)
-        // We need to store it somewhere accessible to the closures
-        lua_pushstring(pImpl_->L, "__fields");
-        lua_newtable(pImpl_->L); // table of fieldName -> {offset, luaType}
-        for (const auto& field : desc.fields) {
-            lua_pushstring(pImpl_->L, field.name.c_str());
-            lua_newtable(pImpl_->L);
-            lua_pushstring(pImpl_->L, "offset");
-            lua_pushinteger(pImpl_->L, static_cast<lua_Integer>(field.offset));
-            lua_settable(pImpl_->L, -3);
-            lua_pushstring(pImpl_->L, "type");
-            lua_pushstring(pImpl_->L, field.luaType.c_str());
-            lua_settable(pImpl_->L, -3);
-            lua_settable(pImpl_->L, -3);
+    lua_State* L = pImpl_->L;
+    for (const auto& [typeIndex, enumeration] : registry->allEnums()) {
+        // An empty table, so that every access goes through the metatable.
+        lua_newtable(L);
+        lua_newtable(L);
+        lua_newtable(L);
+        for (const auto& [name, value] : enumeration->values) {
+            lua_pushinteger(L, value);
+            lua_setfield(L, -2, name.c_str());
         }
-        lua_settable(pImpl_->L, -3);
+        lua_pushstring(L, enumeration->name.c_str());
+        lua_pushlightuserdata(L, &pImpl_->strict_);
+        lua_pushcclosure(L, readEnum, 3);
+        lua_setfield(L, -2, "__index");
+        lua_pushstring(L, enumeration->name.c_str());
+        lua_pushcclosure(L, writeEnum, 1);
+        lua_setfield(L, -2, "__newindex");
+        lua_setmetatable(L, -2);
+        lua_setglobal(L, enumeration->name.c_str());
+    }
 
-        // __index closure - handles both fields and methods
-        lua_pushstring(pImpl_->L, "__index");
-        lua_pushcfunction(pImpl_->L, [](lua_State* L) -> int {
-            // arg1: userdata (pointer to object pointer -- void**)
-            // arg2: key (field or method name)
-            void** ud = static_cast<void**>(lua_touserdata(L, 1));
-            if (!ud || !*ud) {
-                lua_pushnil(L);
-                return 1;
-            }
-            void* obj = *ud;
-            const char* key = lua_tostring(L, 2);
-            if (!key) {
-                lua_pushnil(L);
-                return 1;
-            }
+    for (const auto& [typeIndex, descriptor] : registry->allTypes()) {
+        auto type = std::make_unique<BoundType>();
+        type->descriptor = descriptor;
+        type->strict = &pImpl_->strict_;
 
-            // Get the metatable
-            if (!lua_getmetatable(L, 1)) {
-                lua_pushnil(L);
-                return 1;
-            }
-
-            // First check if this is a method (stored directly in metatable)
-            lua_pushstring(L, key);
-            lua_rawget(L, -2); // look up key in metatable
-            if (!lua_isnil(L, -1)) {
-                // Found a method - leave it on stack and return
-                lua_remove(L, -2); // remove metatable, leave method
-                return 1;
-            }
-            lua_pop(L, 1); // pop nil
-
-            // Not a method, check fields
-            lua_pushstring(L, "__fields");
-            lua_rawget(L, -2); // get fields table
-            if (!lua_istable(L, -1)) {
-                lua_pop(L, 2);
-                lua_pushnil(L);
-                return 1;
-            }
-
-            lua_pushstring(L, key);
-            lua_rawget(L, -2); // get field info table
-            if (!lua_istable(L, -1)) {
-                lua_pop(L, 3);
-                lua_pushnil(L);
-                return 1;
-            }
-
-            lua_pushstring(L, "offset");
-            lua_rawget(L, -2);
-            size_t offset = static_cast<size_t>(lua_tointeger(L, -1));
-            lua_pop(L, 1);
-
-            lua_pushstring(L, "type");
-            lua_rawget(L, -2);
-            std::string typeStr = lua_tostring(L, -1) ? lua_tostring(L, -1) : "";
-            lua_pop(L, 1);
-
-            // Pop field info + fields table + metatable
-            lua_pop(L, 3);
-
-            // Read value at offset (use memcpy for safe type punning)
-            char* ptr = static_cast<char*>(obj);
-            if (typeStr == "int") {
-                int val;
-                std::memcpy(&val, ptr + offset, sizeof(int));
-                lua_pushinteger(L, val);
-            } else if (typeStr == "double") {
-                double val;
-                std::memcpy(&val, ptr + offset, sizeof(double));
-                lua_pushnumber(L, val);
-            } else if (typeStr == "bool") {
-                bool val;
-                std::memcpy(&val, ptr + offset, sizeof(bool));
-                lua_pushboolean(L, val);
-            } else if (typeStr == "string") {
-                const std::string* val = reinterpret_cast<const std::string*>(ptr + offset);
-                lua_pushstring(L, val->c_str());
-            } else {
-                lua_pushnil(L);
-            }
-            return 1;
-        });
-        lua_settable(pImpl_->L, -3);
-
-        // __newindex closure
-        lua_pushstring(pImpl_->L, "__newindex");
-        lua_pushcfunction(pImpl_->L, [](lua_State* L) -> int {
-            // arg1: userdata, arg2: field name, arg3: value
-            void** ud = static_cast<void**>(lua_touserdata(L, 1));
-            if (!ud || !*ud)
-                return 0;
-            void* obj = *ud;
-            const char* fieldName = lua_tostring(L, 2);
-            if (!fieldName)
-                return 0;
-
-            if (!lua_getmetatable(L, 1))
-                return 0;
-            lua_pushstring(L, "__fields");
-            lua_rawget(L, -2);
-            if (!lua_istable(L, -1)) {
-                lua_pop(L, 2);
-                return 0;
-            }
-
-            lua_pushstring(L, fieldName);
-            lua_rawget(L, -2);
-            if (!lua_istable(L, -1)) {
-                lua_pop(L, 3);
-                return 0;
-            }
-
-            lua_pushstring(L, "offset");
-            lua_rawget(L, -2);
-            size_t offset = static_cast<size_t>(lua_tointeger(L, -1));
-            lua_pop(L, 1);
-
-            lua_pushstring(L, "type");
-            lua_rawget(L, -2);
-            std::string typeStr = lua_tostring(L, -1) ? lua_tostring(L, -1) : "";
-            lua_pop(L, 1);
-            lua_pop(L, 3); // field info + fields + metatable
-
-            char* ptr = static_cast<char*>(obj);
-            if (typeStr == "int") {
-                int val = static_cast<int>(lua_tointeger(L, 3));
-                std::memcpy(ptr + offset, &val, sizeof(int));
-            } else if (typeStr == "double") {
-                double val = lua_tonumber(L, 3);
-                std::memcpy(ptr + offset, &val, sizeof(double));
-            } else if (typeStr == "bool") {
-                bool val = lua_toboolean(L, 3);
-                std::memcpy(ptr + offset, &val, sizeof(bool));
-            } else if (typeStr == "string") {
-                const char* s = lua_tostring(L, 3);
-                std::string* target = reinterpret_cast<std::string*>(ptr + offset);
-                target->~basic_string();
-                new (target) std::string(s ? s : "");
-            }
-            return 0;
-        });
-        lua_settable(pImpl_->L, -3);
-
-        // Add method closures
-        for (const auto& method : desc.methods) {
-            // Copy the method into backend-owned storage with a stable address.
-            // Re-binding an existing entry overwrites it in place so previously
-            // installed metatables keep pointing at a live object.
-            const std::string methodKey = mtName + "::" + method.name;
-            auto& slot = pImpl_->boundMethods_[methodKey];
-            if (slot) {
-                *slot = method;
-            } else {
-                slot = std::make_unique<TypeMethod>(method);
-            }
-            TypeMethod* stableMethod = slot.get();
-
-            // Store the invoker as a light userdata in the metatable
-            lua_pushstring(pImpl_->L, ("__method_" + method.name).c_str());
-            lua_pushlightuserdata(pImpl_->L, stableMethod);
-            lua_settable(pImpl_->L, -3);
-
-            // Add the method as a closure
-            lua_pushstring(pImpl_->L, method.name.c_str());
-            lua_pushlightuserdata(pImpl_->L, stableMethod);
-            lua_pushcclosure(
-                pImpl_->L,
-                [](lua_State* L) -> int {
-                    // Get method info from upvalue
-                    TypeMethod* method = static_cast<TypeMethod*>(lua_touserdata(L, lua_upvalueindex(1)));
-                    if (!method)
-                        return 0;
-
-                    // Get self (first arg) -- userdata stores void**, dereference it
-                    void** ud = static_cast<void**>(lua_touserdata(L, 1));
-                    if (!ud || !*ud)
-                        return 0;
-                    void* obj = *ud;
-
-                    // Call the invoker
-                    return method->invoker(obj, L);
-                },
-                1);
-            lua_settable(pImpl_->L, -3);
+        // A field is a pointer to its TypeField, a method is a function. A method
+        // comes before a field of the same name.
+        lua_newtable(L);
+        for (auto& field : type->descriptor.fields) {
+            lua_pushlightuserdata(L, &field);
+            lua_setfield(L, -2, field.name.c_str());
+        }
+        for (auto& method : type->descriptor.methods) {
+            lua_pushlightuserdata(L, &method);
+            lua_pushlightuserdata(L, type.get());
+            lua_pushcclosure(L, callMethod, 2);
+            lua_setfield(L, -2, method.name.c_str());
         }
 
-        lua_pop(pImpl_->L, 1); // pop metatable
+        lua_newtable(L); // the metatable
+        for (const auto& [event, function] : {std::pair{"__index", readMember}, std::pair{"__newindex", writeMember}}) {
+            lua_pushvalue(L, -2);
+            lua_pushlightuserdata(L, type.get());
+            lua_pushcclosure(L, function, 2);
+            lua_setfield(L, -2, event);
+        }
+        lua_pushlstring(L, descriptor.name.data(), descriptor.name.size());
+        lua_setfield(L, -2, "__name");
+        type->metatable = luaL_ref(L, LUA_REGISTRYINDEX);
+        lua_pop(L, 1);
+
+        pImpl_->currentTypes_.emplace(&descriptor, type.get());
+        pImpl_->types_.push_back(std::move(type));
     }
 }
 
@@ -1154,57 +1237,51 @@ void LuaBridge3Backend::bindActions(ActionCallbacks* callbacks) {
     });
 }
 
-void LuaBridge3Backend::setRegisteredTypeGlobal(const std::string& name, const std::type_index& type,
-                                                const std::any& value, TypeRegistry* registry) {
-    if (!value.has_value()) {
-        lua_pushnil(pImpl_->L);
-        lua_setglobal(pImpl_->L, name.c_str());
-        return;
+/// The number of a parameter that is a registered enum.
+static std::optional<lua_Integer> enumValue(const std::any& value, const std::optional<std::type_index>& type,
+                                            const TypeRegistry* registry) {
+    if (registry == nullptr || !type.has_value() || registry->allEnums().empty()) {
+        return std::nullopt;
     }
-
-    // Try to get the descriptor for this registered type
-    if (registry) {
-        auto descOpt = registry->getDescriptor(type);
-        if (descOpt.has_value()) {
-            const auto& desc = descOpt.value();
-            // Use the type-erased extractPointer to get void* from std::any
-            void* ptr = desc.extractPointer ? desc.extractPointer(value) : nullptr;
-            if (ptr) {
-                // Create a userdata with our custom metatable
-                // The metatable has __index/__newindex for fields and __method_* for methods
-                void* ud = lua_newuserdata(pImpl_->L, sizeof(void*));
-                *static_cast<void**>(ud) = ptr;
-                // Set the metatable for this userdata
-                std::string mtName = "__fastrules_mt_" + desc.name;
-                luaL_getmetatable(pImpl_->L, mtName.c_str());
-                if (lua_isnil(pImpl_->L, -1)) {
-                    lua_pop(pImpl_->L, 1);
-                    // Metatable doesn't exist yet -- bindTypes hasn't been called
-                    // Create it now
-                    luaL_newmetatable(pImpl_->L, mtName.c_str());
-                    // Leave it on stack to be set as metatable
-                }
-                lua_setmetatable(pImpl_->L, -2);
-                lua_setglobal(pImpl_->L, name.c_str());
-                return;
-            }
-        }
-    }
-
-    // Fallback: try to extract any pointer type and push as light userdata
-    try {
-        void* ptr = std::any_cast<void*>(value);
-        lua_pushlightuserdata(pImpl_->L, ptr);
-        lua_setglobal(pImpl_->L, name.c_str());
-    } catch (...) {
-        lua_pushnil(pImpl_->L);
-        lua_setglobal(pImpl_->L, name.c_str());
-    }
+    const auto enumeration = registry->findEnum(*type);
+    return enumeration != nullptr ? enumeration->toInteger(value) : std::nullopt;
 }
 
-void LuaBridge3Backend::clearRegisteredTypeGlobal(const std::string& name) {
-    lua_pushnil(pImpl_->L);
-    lua_setglobal(pImpl_->L, name.c_str());
+void LuaBridge3Backend::setParameter(const std::string& name, const std::any& value,
+                                     const std::optional<std::type_index>& type, TypeRegistry* registry) {
+    lua_State* L = pImpl_->L;
+    BoundParameter parameter{&name, nullptr, true};
+
+    const TypeDescriptor* descriptor = registry != nullptr && type.has_value() ? registry->find(*type) : nullptr;
+    void* object = descriptor != nullptr ? descriptor->extractPointer(value) : nullptr;
+    if (object != nullptr) {
+        bindTypes(registry);
+        const BoundType* boundType = pImpl_->currentTypes_.at(descriptor);
+        ObjectSlot& slot = pImpl_->objects_[name];
+        if (slot.used == slot.objects.size()) {
+            slot.objects.emplace_back();
+        }
+        BoundObject& bound = slot.objects[slot.used++];
+        if (bound.type != boundType) {
+            luaL_unref(L, LUA_REGISTRYINDEX, bound.ref);
+            bound.type = boundType;
+            bound.object = static_cast<void**>(lua_newuserdata(L, sizeof(void*)));
+            lua_rawgeti(L, LUA_REGISTRYINDEX, boundType->metatable);
+            lua_setmetatable(L, -2);
+            bound.ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        *bound.object = object;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, bound.ref);
+        parameter.slot = &slot;
+    } else if (const auto number = enumValue(value, type, registry)) {
+        lua_pushinteger(L, *number);
+    } else {
+        // A null pointer to a registered type is simply nil.
+        const bool isNullObject = descriptor != nullptr && *descriptor->pointerType == value.type();
+        parameter.isUsable = pushAny(L, value) || isNullObject;
+    }
+    lua_setglobal(L, name.c_str());
+    pImpl_->parameters_.push_back(parameter);
 }
 
 } // namespace fastrules

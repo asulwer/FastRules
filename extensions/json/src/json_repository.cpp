@@ -231,6 +231,9 @@ nlohmann::json JsonRuleRepository::ruleToJson(const Rule& rule) const {
     if (rule.dependsOnRuleName) {
         j["dependsOn"] = *rule.dependsOnRuleName;
     }
+    if (rule.dependsOnRuleId) {
+        j["dependsOnId"] = *rule.dependsOnRuleId;
+    }
     for (const auto& child : rule.childRules) {
         if (child) {
             j["childRules"].push_back(ruleToJson(*child));

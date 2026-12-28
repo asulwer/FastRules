@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <typeindex>
 #include <vector>
@@ -182,22 +183,48 @@ class LuaBackend {
     // ========================================================================
 
     /**
-     * @brief Evaluate a compiled expression
+     * @brief Get a handle for running compiled code without looking it up by ID
      *
-     * @param id The compiled expression ID
-     * @param params Parameters to set as globals before evaluation
-     * @return The result value
+     * @param id The compiled expression or action ID
+     * @return Handle, valid until the code is removed or the state is reset
      */
-    [[nodiscard]] virtual std::unique_ptr<LuaValue>
-    evaluate(const std::string& id, const std::vector<std::pair<std::string, std::any>>& params) = 0;
+    [[nodiscard]] virtual int chunkHandle(const std::string& id) const = 0;
 
     /**
-     * @brief Execute a compiled action
+     * @brief Run a compiled expression
      *
-     * @param id The compiled action ID
-     * @param params Parameters to set as globals before execution
+     * @param handle From chunkHandle()
+     * @return Whether the result is truthy
      */
-    virtual void executeAction(const std::string& id, const std::vector<std::pair<std::string, std::any>>& params) = 0;
+    [[nodiscard]] virtual bool evaluate(int handle) = 0;
+
+    /**
+     * @brief Run a compiled action
+     *
+     * @param handle From chunkHandle()
+     */
+    virtual void executeAction(int handle) = 0;
+
+    /**
+     * @brief Whether mistakes in rules are errors instead of nil or 0
+     *
+     * See LuaEngine::setStrict().
+     */
+    virtual void setStrict(bool strict) = 0;
+
+    /**
+     * @brief Mark the start of rule code; unknown names are only reported while it runs
+     *
+     * @param optionalNames Names that may be missing. Must stay valid until endRun().
+     */
+    virtual void beginRun(const std::vector<std::string>& optionalNames) = 0;
+
+    /// @brief End the last beginRun() and remove the parameters set since. Lua code that
+    /// kept a reference to an object parameter can no longer reach the object.
+    virtual void endRun() = 0;
+
+    /// @brief Set the global `context` to the table with this getResult function
+    virtual void setContextFunction(int (*getResult)(lua_State*)) = 0;
 
     // ========================================================================
     // Coroutines
@@ -370,22 +397,17 @@ class LuaBackend {
     virtual void bindActions(ActionCallbacks* callbacks) = 0;
 
     /**
-     * @brief Set a global for a registered type instance
+     * @brief Set a rule parameter as a global, until endRun()
+     *
+     * The name must stay valid until then.
      *
      * @param name The variable name
-     * @param type The C++ type
-     * @param value The instance value
+     * @param value The value; a pointer to a registered type gives access to its members
+     * @param type The type of the value, or what it points to
      * @param registry The type registry
      */
-    virtual void setRegisteredTypeGlobal(const std::string& name, const std::type_index& type, const std::any& value,
-                                         TypeRegistry* registry) = 0;
-
-    /**
-     * @brief Clear a registered type global
-     *
-     * @param name The variable name
-     */
-    virtual void clearRegisteredTypeGlobal(const std::string& name) = 0;
+    virtual void setParameter(const std::string& name, const std::any& value,
+                              const std::optional<std::type_index>& type, TypeRegistry* registry) = 0;
 };
 
 } // namespace fastrules

@@ -77,6 +77,7 @@
 #include <shared_mutex>
 #include <stop_token>
 #include <string>
+#include <typeindex>
 #include <unordered_map>
 #include <vector>
 
@@ -328,6 +329,26 @@ class LuaEngine {
     void registerType(const std::string& name, Registrar registrar);
 
     /**
+     * @brief Register an enum, so that rules can use its values by name
+     *
+     * Call it before registering types with fields of this enum. A rule can then
+     * say `roll.level == Level.Special`. Setting such a field to a number that is
+     * none of the values is an error, as is a name that does not exist.
+     *
+     * @param name The Lua name of the enum
+     * @param values The values rules can use
+     *
+     * Example:
+     * @code
+     * engine.registerEnum<Level>("Level", {{"Normal", Level::Normal}, {"Special", Level::Special}});
+     * @endcode
+     */
+    template<typename E>
+    void registerEnum(const std::string& name, const std::vector<std::pair<std::string, E>>& values) {
+        typeRegistry_.registerEnum<E>(name, values);
+    }
+
+    /**
      * @brief Bind registered types to the Lua state
      *
      * Called internally by compile() to ensure types are available.
@@ -453,6 +474,52 @@ class LuaEngine {
         autoResetThresholdKB_ = kb;
     }
 
+    /**
+     * @brief Report mistakes in rules as errors (on by default)
+     *
+     * A rule fails with an error that names the type and the field if it:
+     * - uses a field or method that a registered type does not have
+     * - puts a value in a field that does not fit it, such as text or 3.5 in an int
+     * - calls a method with arguments of the wrong type
+     * - uses a name that is neither a parameter nor a global. A rule that tests
+     *   the name for nil, with isNull(), isNotNull(), == nil or ~= nil, may use it.
+     *   A parameter without a value, an empty std::any, can always be used.
+     *
+     * When off, reading any of these gives nil, writing does nothing, and values
+     * that do not fit are converted, usually to 0.
+     */
+    void setStrict(bool strict) {
+        strict_ = strict;
+        backend_->setStrict(strict);
+    }
+
+    /// @brief Whether mistakes in rules are reported as errors
+    [[nodiscard]] bool isStrict() const noexcept {
+        return strict_;
+    }
+
+    /**
+     * @brief Announce that rules get a parameter of a registered type
+     *
+     * Optional. It lets compile() refuse a rule that uses a field or method the type
+     * does not have, instead of the rule failing when it runs. Rules that define
+     * variables or functions of their own are still only checked when they run.
+     *
+     * @tparam T The registered type; pass the parameter itself as a T*
+     * @param name The parameter name
+     *
+     * Example:
+     * @code
+     * engine.registerType<Customer>("Customer", ...);
+     * engine.declareParameter<Customer>("customer");
+     * workflow.compile(engine); // throws for "customer.agee >= 18"
+     * @endcode
+     */
+    template<typename T>
+    void declareParameter(const std::string& name) {
+        declaredParameters_.insert_or_assign(name, std::type_index(typeid(T)));
+    }
+
     /// @brief Get the number of successful compilations
     [[nodiscard]] int getCompileCount() const noexcept {
         return compileCount_.load();
@@ -508,12 +575,20 @@ class LuaEngine {
     [[nodiscard]] size_t getMemoryUsageKB();
 
   private:
-    /// Run compiled Lua, clear the registered objects among @p parameters even if
-    /// it fails, and report a missed @p deadline as RuleTimeoutException and a
-    /// stop request that interrupted it as RuleCancelledException.
-    void runWithCleanup(const std::vector<RuleParameter>& parameters,
-                        const std::chrono::steady_clock::time_point* deadline,
-                        std::optional<std::chrono::milliseconds> timeout, const std::function<void()>& run);
+    class Run;
+
+    /// Run the code compiled as @p ref with the parameters and limits of a rule.
+    /// A missed deadline is reported as RuleTimeoutException, a stop request that
+    /// interrupted it as RuleCancelledException.
+    /// @return Whether the result is truthy; always true for an action
+    bool runCompiled(int ref, bool isAction, const std::vector<RuleParameter>& parameters, RuleContext& context,
+                     std::optional<std::chrono::milliseconds> timeout, const std::stop_token& stopToken);
+
+    /// Throw if the source uses a member that a declared parameter does not have.
+    void checkMembers(const std::string& source) const;
+
+    /// The Lua function context.getResult(nameOrId).
+    static int contextGetResult(lua_State* L);
 
     /**
      * @brief Memory usage query that assumes luaStateMutex_ is already held
@@ -553,8 +628,16 @@ class LuaEngine {
     // Internal Types
     // ========================================================================
 
-    /// @brief Map of reference IDs to backend IDs
-    std::unordered_map<int, std::string> refToBackendId_;
+    struct CompiledChunk {
+        std::string backendId;
+        int handle; ///< From LuaBackend::chunkHandle()
+        /// Names it tests for nil, which may therefore be missing. Shared, because the
+        /// code can be released while it runs.
+        std::shared_ptr<const std::vector<std::string>> optionalNames;
+    };
+
+    /// @brief Map of reference IDs to compiled code
+    std::unordered_map<int, CompiledChunk> chunks_;
 
     /// @brief Set of references that are coroutines
     std::unordered_map<int, bool> coroutineRegistry_;
@@ -586,6 +669,9 @@ class LuaEngine {
     // Configuration
     // ========================================================================
 
+    bool strict_ = true; ///< See setStrict()
+    /// Types of the parameters announced with declareParameter()
+    std::unordered_map<std::string, std::type_index> declaredParameters_;
     size_t maxExpressionLength_ = 0;         ///< Max expression length (0 = unlimited)
     size_t autoResetThresholdKB_ = 0;        ///< Auto-reset threshold (0 = disabled)
     std::atomic<int> compileCount_{0};       ///< Number of successful compilations
@@ -625,15 +711,6 @@ class LuaEngine {
     void setupEnvironment();
 
     /**
-     * @brief Setup the context table for execution
-     *
-     * Registers context_getResult as a Lua function.
-     *
-     * @param context The execution context
-     */
-    void setupContextTable(RuleContext& context);
-
-    /**
      * @brief Register built-in predicate functions
      *
      * Registers: isNotNull, isNull, isEmpty, inRange, matchesRegex,
@@ -641,18 +718,6 @@ class LuaEngine {
      * countEquals, countGreaterThan, countLessThan, contains
      */
     void registerPredicates();
-
-    /**
-     * @brief Build parameter pairs for evaluation
-     *
-     * Matches extracted parameter names with provided values.
-     *
-     * @param ref The expression reference
-     * @param parameters The provided parameters
-     * @return Vector of (name, value) pairs
-     */
-    std::vector<std::pair<std::string, std::any>> buildParamPairs(int ref,
-                                                                  const std::vector<RuleParameter>& parameters);
 
     /**
      * @brief Convert a LuaValue to std::any

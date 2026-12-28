@@ -15,7 +15,7 @@
  * 4. Streaming (executeStreaming): Generator-style result streaming
  *
  * Dependency Resolution:
- * - Rules declare dependencies via dependsOnRuleName
+ * - Rules declare dependencies via dependsOnRuleName or dependsOnRuleId
  * - Kahn's algorithm produces topological order
  * - Rules at same dependency level can execute in parallel
  *
@@ -65,6 +65,12 @@ namespace fastrules {
 // Execution plan
 // ============================================================================
 
+struct Workflow::RuleLocation {
+    std::shared_ptr<Rule> rule;
+    std::shared_ptr<Rule> parent; ///< Null for a top-level rule
+    bool ambiguous = false;       ///< Another rule has the same id, or name in byName
+};
+
 /// Everything about the rules that is worked out once and reused by every run.
 struct Workflow::ExecutionPlan {
     /// The properties of one rule that the plan depends on.
@@ -74,27 +80,27 @@ struct Workflow::ExecutionPlan {
         int priority;
         std::size_t childCount;
         std::string name;
-        std::optional<std::string> dependsOn;
+        std::optional<std::string> dependsOnName;
+        std::optional<int> dependsOnId;
     };
-    struct Location {
-        std::shared_ptr<Rule> rule;
-        std::shared_ptr<Rule> parent; ///< Null for a top-level rule
-        bool ambiguous = false;       ///< Another rule has the same id
-    };
-
     std::vector<std::vector<std::shared_ptr<Rule>>> levels;
-    std::unordered_map<int, Location> byId; ///< Also keeps every rule alive, so that addresses stay unique
-    std::vector<Entry> entries;             ///< All rules, each parent before its children
+    std::unordered_map<int, RuleLocation> byId; ///< Also keeps every rule alive, so that addresses stay unique
+    std::unordered_map<std::string, RuleLocation> byName;
+    std::vector<Entry> entries; ///< All rules, each parent before its children
 
     void add(const std::vector<std::shared_ptr<Rule>>& ruleList, const std::shared_ptr<Rule>& parent) {
         for (const auto& rule : ruleList) {
-            entries.push_back(
-                {rule.get(), rule->id, rule->priority, rule->childRules.size(), rule->name, rule->dependsOnRuleName});
-            const auto [it, inserted] = byId.try_emplace(rule->id, Location{rule, parent});
+            entries.push_back({rule.get(), rule->id, rule->priority, rule->childRules.size(), rule->name,
+                               rule->dependsOnRuleName, rule->dependsOnRuleId});
+            const auto [it, inserted] = byId.try_emplace(rule->id, RuleLocation{rule, parent});
             // The same rule may be listed as a child and at the top level.
             if (!inserted && it->second.rule != rule) {
                 it->second.ambiguous = true;
                 others.push_back(rule);
+            }
+            if (!rule->name.empty()) {
+                const auto [named, isNew] = byName.try_emplace(rule->name, RuleLocation{rule, parent});
+                named->second.ambiguous = named->second.ambiguous || (!isNew && named->second.rule != rule);
             }
             add(rule->childRules, rule);
         }
@@ -110,7 +116,8 @@ struct Workflow::ExecutionPlan {
             const Entry& entry = entries[position++];
             return entry.rule == rule.get() && entry.id == rule->id && entry.priority == rule->priority
                    && entry.childCount == rule->childRules.size() && entry.name == rule->name
-                   && entry.dependsOn == rule->dependsOnRuleName && matches(rule->childRules, position);
+                   && entry.dependsOnName == rule->dependsOnRuleName && entry.dependsOnId == rule->dependsOnRuleId
+                   && matches(rule->childRules, position);
         });
     }
 
@@ -500,6 +507,7 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
                 // Rule::execute() stores the result in the context itself.
                 results.push_back(rule->execute(engine, context, parameters, stopToken));
             }
+            context.markTopLevel(results.back());
         }
     }
 
@@ -561,6 +569,9 @@ class SingleRuleRun {
         }
         RuleResult result = runNew(rule, siblings);
         context_.setResult(rule.resultKey(), result);
+        if (&siblings == &topLevel_) {
+            context_.markTopLevel(result);
+        }
         return results_.emplace(&rule, std::move(result)).first->second;
     }
 
@@ -569,16 +580,15 @@ class SingleRuleRun {
         if (stopToken_.stop_requested()) {
             return detail::skippedResult(rule, "Cancelled before the rule started", true);
         }
-        if (rule.isActive && rule.dependsOnRuleName.has_value()) {
-            const std::string& wanted = *rule.dependsOnRuleName;
+        if (rule.isActive && detail::hasDependency(rule)) {
             bool met = false;
-            if (Rule* sibling = find(siblings, wanted)) {
+            if (Rule* sibling = detail::findDependency(rule, siblings)) {
                 met = run(*sibling, siblings).isSuccess();
-            } else if (Rule* other = find(topLevel_, wanted)) {
+            } else if (Rule* other = detail::findDependency(rule, topLevel_)) {
                 met = run(*other, topLevel_).isSuccess();
             }
             if (!met) {
-                return detail::skippedResult(rule, "Dependency failed: " + wanted);
+                return detail::skippedResult(rule, "Dependency failed: " + detail::dependencyText(rule));
             }
         }
         if (rule.isActive) {
@@ -593,18 +603,13 @@ class SingleRuleRun {
             if (!child->isActive) {
                 continue;
             }
-            if (child->dependsOnRuleName.has_value() && find(rule.childRules, *child->dependsOnRuleName) == nullptr) {
-                if (Rule* other = find(topLevel_, *child->dependsOnRuleName)) {
+            if (detail::findDependency(*child, rule.childRules) == nullptr) {
+                if (Rule* other = detail::findDependency(*child, topLevel_)) {
                     run(*other, topLevel_);
                 }
             }
             runDependenciesOfChildren(*child);
         }
-    }
-
-    static Rule* find(const Rules& rules, const std::string& name) {
-        const auto it = std::find_if(rules.begin(), rules.end(), [&](const auto& rule) { return rule->name == name; });
-        return it == rules.end() ? nullptr : it->get();
     }
 
     const Rules& topLevel_;
@@ -625,20 +630,34 @@ RuleResult Workflow::executeRule(LuaEngine& engine, int ruleId, const std::vecto
     }
     const auto plan = currentPlan();
     const auto entry = plan->byId.find(ruleId);
-    if (entry == plan->byId.end()) {
-        throw RuleValidationException("Workflow " + std::to_string(id) + " has no rule with id "
-                                      + std::to_string(ruleId));
+    return executeLocated(engine, entry == plan->byId.end() ? nullptr : &entry->second,
+                          "with id " + std::to_string(ruleId), parameters, stopToken);
+}
+
+RuleResult Workflow::executeRule(LuaEngine& engine, const std::string& ruleName,
+                                 const std::vector<RuleParameter>& parameters, const std::stop_token& stopToken) {
+    if (!compiled_) {
+        compile(engine);
     }
-    const auto& location = entry->second;
-    if (location.ambiguous) {
-        throw RuleValidationException("Workflow " + std::to_string(id) + " has several rules with id "
-                                      + std::to_string(ruleId));
+    const auto plan = currentPlan();
+    const auto entry = plan->byName.find(ruleName);
+    return executeLocated(engine, entry == plan->byName.end() ? nullptr : &entry->second, "named '" + ruleName + "'",
+                          parameters, stopToken);
+}
+
+RuleResult Workflow::executeLocated(LuaEngine& engine, const RuleLocation* location, const std::string& wanted,
+                                    const std::vector<RuleParameter>& parameters, const std::stop_token& stopToken) {
+    if (location == nullptr) {
+        throw RuleValidationException("Workflow " + std::to_string(id) + " has no rule " + wanted);
+    }
+    if (location->ambiguous) {
+        throw RuleValidationException("Workflow " + std::to_string(id) + " has several rules " + wanted);
     }
     if (!isActive) {
-        return detail::skippedResult(*location.rule, "The workflow is inactive");
+        return detail::skippedResult(*location->rule, "The workflow is inactive");
     }
     SingleRuleRun run(rules, engine, parameters, stopToken);
-    return run.run(*location.rule, location.parent ? location.parent->childRules : rules);
+    return run.run(*location->rule, location->parent ? location->parent->childRules : rules);
 }
 
 std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
@@ -676,15 +695,16 @@ std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std:
             checkStep.stage = "cancelled";
             checkStep.message = "Cancelled before the rule started";
             tracer.addStep(std::move(checkStep));
-        } else if (rule->dependsOnRuleName.has_value()) {
+        } else if (detail::hasDependency(*rule)) {
             checkStep.stage = "dependency_check";
-            checkStep.dependencyId = -1;
-            checkStep.message = "Dependency '" + rule->dependsOnRuleName.value()
+            checkStep.dependencyId = rule->dependsOnRuleId.value_or(-1);
+            checkStep.message = "Dependency '" + detail::dependencyText(*rule)
                                 + (skipped.has_value() ? "' failed or not found" : "' satisfied");
             tracer.addStep(std::move(checkStep));
         }
         if (skipped.has_value()) {
             context.setResult(rule->resultKey(), *skipped);
+            context.markTopLevel(*skipped);
             results.push_back(*std::move(skipped));
             continue;
         }
@@ -710,6 +730,7 @@ std::vector<RuleResult> Workflow::executeWithTrace(LuaEngine& engine, const std:
         tracer.addStep(std::move(execStep));
 
         context.setResult(rule->resultKey(), result);
+        context.markTopLevel(result);
         results.push_back(std::move(result));
     }
 
@@ -753,6 +774,7 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
             }
             if (auto skipped = detail::resultWithoutRunning(*rule, context, stopToken)) {
                 context.setResult(rule->resultKey(), *skipped);
+                context.markTopLevel(*skipped);
                 results.push_back(*std::move(skipped));
             } else {
                 pending.emplace_back(rule.get(), results.size());
@@ -800,6 +822,7 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
                 // Add to context for dependent rules. Key off the Rule so
                 // unnamed rules do not all collide under the empty string.
                 context.setResult(rule->resultKey(), results[index]);
+                context.markTopLevel(results[index]);
             }
         }
     }
@@ -967,6 +990,7 @@ StreamingResult Workflow::executeStreaming(LuaEngine& engine, const std::vector<
             auto result =
                 skipped.has_value() ? *std::move(skipped) : rule->execute(*enginePtr, *ctx, parameters, stopToken);
             ctx->setResult(rule->resultKey(), result);
+            ctx->markTopLevel(result);
             return result;
         }
 
@@ -1015,7 +1039,9 @@ std::vector<std::vector<std::shared_ptr<Rule>>> Workflow::buildDependencyLevels(
 std::vector<std::vector<std::shared_ptr<Rule>>> Workflow::computeDependencyLevels() const {
     // Kahn's algorithm for topological sort with priority within levels
     std::unordered_map<std::string, std::size_t> indexByName;
+    std::unordered_map<int, std::size_t> indexById;
     for (std::size_t i = 0; i < rules.size(); ++i) {
+        indexById.try_emplace(rules[i]->id, i);
         if (!rules[i]->name.empty()) {
             indexByName.try_emplace(rules[i]->name, i);
         }
@@ -1030,14 +1056,14 @@ std::vector<std::vector<std::shared_ptr<Rule>>> Workflow::computeDependencyLevel
         std::unordered_set<std::size_t> dependencies;
         std::function<void(const Rule&, const std::vector<std::shared_ptr<Rule>>*)> collect =
             [&](const Rule& rule, const std::vector<std::shared_ptr<Rule>>* siblings) {
-                if (rule.dependsOnRuleName.has_value()) {
-                    const std::string& wanted = *rule.dependsOnRuleName;
-                    // Dependencies between siblings are resolved inside the parent.
-                    const bool isSibling = siblings != nullptr
-                                           && std::any_of(siblings->begin(), siblings->end(),
-                                                          [&](const auto& s) { return s->name == wanted; });
-                    if (!isSibling) {
-                        if (auto it = indexByName.find(wanted); it != indexByName.end()) {
+                // Dependencies between siblings are resolved inside the parent.
+                if (siblings == nullptr || detail::findDependency(rule, *siblings) == nullptr) {
+                    if (rule.dependsOnRuleId.has_value()) {
+                        if (auto it = indexById.find(*rule.dependsOnRuleId); it != indexById.end()) {
+                            dependencies.insert(it->second);
+                        }
+                    } else if (rule.dependsOnRuleName.has_value()) {
+                        if (auto it = indexByName.find(*rule.dependsOnRuleName); it != indexByName.end()) {
                             dependencies.insert(it->second);
                         }
                     }
@@ -1215,20 +1241,13 @@ std::string Workflow::toGraph() const {
                 oss << "];\n";
 
                 // Add dependency edges
-                if (rule->dependsOnRuleName.has_value()) {
-                    // Find the dependency by name: siblings first, then top-level rules
-                    int parentId = -1;
-                    for (const auto* candidates : {&ruleList, &rules}) {
-                        for (const auto& r : *candidates) {
-                            if (parentId == -1 && r->name == rule->dependsOnRuleName.value()) {
-                                parentId = r->id;
-                            }
-                        }
-                    }
-                    if (parentId != -1) {
-                        oss << "  \"rule_" << parentId << "\" -> \"rule_" << rule->id << "\"";
-                        oss << " [color=red, penwidth=2.0, label=\"depends on\"];\n";
-                    }
+                const Rule* dependency = detail::findDependency(*rule, ruleList); // siblings first
+                if (dependency == nullptr) {
+                    dependency = detail::findDependency(*rule, rules);
+                }
+                if (dependency != nullptr) {
+                    oss << "  \"rule_" << dependency->id << "\" -> \"rule_" << rule->id << "\"";
+                    oss << " [color=red, penwidth=2.0, label=\"depends on\"];\n";
                 }
 
                 // Recurse into child rules

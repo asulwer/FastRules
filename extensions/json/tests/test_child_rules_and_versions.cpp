@@ -17,7 +17,7 @@ using namespace fastrules;
 
 namespace {
 
-/// parent > (second: depends on first, first > leaf)
+/// parent, depends on 42 > (second: depends on first, first > leaf: depends on 43)
 Rule familyRule() {
     Rule parent;
     parent.id = 1;
@@ -27,6 +27,8 @@ Rule familyRule() {
     auto first = Rule::Builder(3).withName("first").withExpression("true").withPriority(4).build();
     first->timeout = std::chrono::milliseconds(500);
     auto leaf = Rule::Builder(4).withName("leaf").withExpression("x > 0").withAction("y = 1").active(true).build();
+    leaf->dependsOnRuleId = 43;
+    parent.dependsOnRuleId = 42;
     first->childRules = {leaf};
     parent.childRules = {second, first};
     return parent;
@@ -63,6 +65,11 @@ void checkChildren(const char* fileName) {
         CHECK(first.timeout == std::chrono::milliseconds(500));
         REQUIRE(first.childRules.size() == 1);
         CHECK(first.childRules[0]->action == "y = 1");
+        CHECK(loaded->dependsOnRuleId == 42);
+        CHECK_FALSE(loaded->dependsOnRuleName.has_value());
+        CHECK_FALSE(loaded->childRules[0]->dependsOnRuleId.has_value());
+        CHECK(first.childRules[0]->dependsOnRuleId == 43);
+        first.childRules[0]->dependsOnRuleId.reset(); // there is no such rule here
         // The grandchild decides the outcome again.
         CHECK(passes(*loaded, 1));
         CHECK_FALSE(passes(*loaded, -1));

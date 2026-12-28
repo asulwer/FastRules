@@ -25,7 +25,7 @@
  * auto result1 = rule1.execute(engine, ctx, params);
  *
  * // Second rule can access first rule's result
- * // Expression: "context.getResult('rule1').success"
+ * // Expression: "context.getResult('rule1').success", or by id: "context.getResult(1).success"
  * auto result2 = rule2.execute(engine, ctx, params);
  * @endcode
  */
@@ -116,6 +116,34 @@ class RuleContext {
      * Thread Safety: Thread-safe (uses shared_lock)
      */
     [[nodiscard]] std::optional<RuleResult> getResult(const std::string& ruleName) const;
+
+    /**
+     * @brief Record that a result belongs to a top-level rule
+     *
+     * Call it after setResult(). Rules that depend on this id wait for this result:
+     * child rules may have the same id as a top-level rule.
+     */
+    void markTopLevel(const RuleResult& result);
+
+    /// @brief Whether the rule with this name has run and succeeded
+    [[nodiscard]] bool hasSucceeded(const std::string& ruleName) const;
+
+    /// @brief Whether the top-level rule with this id has run and succeeded
+    [[nodiscard]] bool hasSucceeded(int topLevelRuleId) const;
+
+    /// @brief How a rule ended, for lookups by id
+    struct Outcome {
+        std::string ruleName;
+        bool success = false;
+        bool isTopLevel = false;
+    };
+
+    /**
+     * @brief Look up how a rule ended by its id
+     * @return The outcome, or std::nullopt if no rule with this id has run. If a
+     *         top-level rule and a child rule share the id, that of the top-level rule.
+     */
+    [[nodiscard]] std::optional<Outcome> getOutcome(int ruleId) const;
 
     /**
      * @brief Check if a result exists for a rule
@@ -219,6 +247,9 @@ class RuleContext {
   private:
     /// @brief Map of rule names to their results
     std::unordered_map<std::string, RuleResult> results_;
+
+    /// @brief Map of rule ids to how the rule ended
+    std::unordered_map<int, Outcome> outcomes_;
 
     /// @brief Map of variable names to values
     std::unordered_map<std::string, std::any> variables_;

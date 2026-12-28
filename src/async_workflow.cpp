@@ -143,6 +143,7 @@ std::vector<AsyncRuleResult> AsyncWorkflow::executeParallelAsync(LuaEngine& engi
             allResults.emplace_back();
             if (auto skipped = detail::resultWithoutRunning(*rule, sharedContext, stopToken)) {
                 sharedContext.setResult(rule->resultKey(), *skipped);
+                sharedContext.markTopLevel(*skipped);
                 allResults.back().result = *std::move(skipped);
                 continue;
             }
@@ -180,6 +181,7 @@ std::vector<AsyncRuleResult> AsyncWorkflow::executeParallelAsync(LuaEngine& engi
             // Merge this rule's result into the shared context so the next
             // dependency level can read it.
             sharedContext.setResult(task.rule->resultKey(), allResults[task.index].result);
+            sharedContext.markTopLevel(allResults[task.index].result);
         }
     }
 

@@ -2,6 +2,7 @@
 
 #include "rule_result.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -42,6 +43,11 @@ class RateLimiter {
     // Non-throwing version
     [[nodiscard]] bool isAllowed(const std::string& ruleName);
 
+    // Whether any rule has a limit. If not, isAllowed() is always true.
+    [[nodiscard]] bool hasLimits() const noexcept {
+        return hasLimits_.load(std::memory_order_acquire);
+    }
+
     // Global singleton for default rate limiting
     [[nodiscard]] static RateLimiter& global();
 
@@ -68,6 +74,7 @@ class RateLimiter {
 
     mutable std::mutex statesMutex_;
     std::unordered_map<std::string, RuleState> states_;
+    std::atomic<bool> hasLimits_{false};
 
     static std::unique_ptr<RateLimiter> globalInstance_;
     static std::once_flag globalOnce_;

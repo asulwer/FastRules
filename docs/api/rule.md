@@ -47,6 +47,7 @@ rule.isActive = true;
 | `isActive` | `bool` | If false, skipped during execution |
 | `priority` | `int` | Execution order (lower = earlier) |
 | `dependsOnRuleName` | `std::optional<std::string>` | Must succeed before this rule runs. A child rule can name a sibling or a top-level rule |
+| `dependsOnRuleId` | `std::optional<int>` | The same, by id. Set only one of the two |
 | `childRules` | `std::vector<std::shared_ptr<Rule>>` | Child rules execute first (bubble-up) |
 | `timeout` | `std::optional<std::chrono::milliseconds>` | Per-rule timeout |
 | `cacheDuration` | `std::optional<std::chrono::milliseconds>` | Cache results per set of parameter values |

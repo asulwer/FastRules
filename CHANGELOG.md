@@ -8,6 +8,48 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Added
+- **Rules can be referred to by id as well as by name.** `Workflow::executeRule` accepts
+  a name, and `Rule::dependsOnRuleId`, `dependsOn(1)` and `context.getResult(1)` an id.
+  JSON and XML files, the repositories and the database store it too. A database gets a
+  new table, `rule_id_dependencies`; nothing has to be migrated.
+- C API: `fastrules_workflow_execute_rule` and `fastrules_workflow_set_rule_dependency`,
+  each also with `_by_name`.
+- **Enums in rules.** After `LuaEngine::registerEnum`, a rule can say
+  `roll.level == Level.Special` and set such a field.
+- **PostgreSQL** can be used for the DB extension, alone or with SQLite:
+  `FASTRULES_DB_BACKEND=postgresql`, and the vcpkg feature `postgresql`. On Ubuntu it
+  builds with `libsoci-dev`. The tests run against a real server.
+- Workflows can be found by name in every repository: `findByName`.
+- `DbVersionRepository::saveRule` and `restoreVersion` record every change of a rule and
+  bring back earlier versions, with their child rules.
+- `LuaEngine::declareParameter` lets `compile()` refuse rules that use a field or method
+  a registered type does not have.
+
+### Changed
+- **Mistakes in rules are errors.** An unknown field, method or name, and a value that
+  does not fit its field, used to count as nil or 0. The rule now fails with an error that
+  names the rule, the type and the field. Testing a name for nil is still allowed.
+  `LuaEngine::setStrict(false)` restores the old behavior.
+- Rules run about 2.4 times as fast: 76 instead of 184 µs for a workflow of 13 rules with
+  a registered object.
+- Binding a field or method result of a type that rules cannot use no longer compiles.
+  It used to read as nil.
+- LuaBridge3 is a fixed version, so that builds no longer change by themselves.
+- Errors from Lua code start with the name of the rule.
+- `LuaBackend`: `evaluate` and `executeAction` take a handle, and parameters are set with
+  `setParameter` between `beginRun` and `endRun`.
+
+### Fixed
+- `short`, `char`, `long long`, `float` and similar fields of registered types were read
+  and written as `int` or `double`, which gave wrong values and changed the memory next
+  to them.
+- `DbWorkflowRepository` did not work in an empty PostgreSQL database.
+- Loading a workflow from PostgreSQL could give half of what someone else was saving.
+- Using one database repository from several threads could mix up its queries.
+- `context.getResult(1)` never found a rule by its id.
+- A rule passed without being evaluated if the Lua state was reset while it was compiled.
+
 ## [2026.12.24-2] - 2026-12-24
 
 ### Added

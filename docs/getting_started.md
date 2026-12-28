@@ -105,10 +105,10 @@ target_link_libraries(your_app PRIVATE fastrules::fastrules fastrules::json fast
 
 | Option | Default | Description |
 |---|---|---|
-| `FASTRULES_BUILD_TESTS` | `ON` | doctest test suite |
-| `FASTRULES_BUILD_EXAMPLES` | `ON` | Example programs |
+| `FASTRULES_BUILD_TESTS` | `OFF` | doctest test suite |
+| `FASTRULES_BUILD_EXAMPLES` | `OFF` | Example programs |
 | `FASTRULES_BUILD_EXTENSIONS` | `OFF` | JSON, XML, DB extensions |
-| `FASTRULES_BUILD_DB` | `OFF` | Database extension (requires SOCI) |
+| `FASTRULES_DB_BACKEND` | `sqlite3` | Databases for the DB extension: `sqlite3`, `postgresql`, `mysql` |
 | `FASTRULES_LUA_BACKEND` | `luabridge3` | Lua binding backend (luabridge3 only) |
 
 ---

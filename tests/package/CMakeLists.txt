@@ -34,4 +34,10 @@ foreach(component IN LISTS COMPONENTS)
     target_compile_definitions(package_test PRIVATE USE_${name})
 endforeach()
 
+if("sqlite3" IN_LIST FASTRULES_DB_BACKEND)
+    target_compile_definitions(package_test PRIVATE DB_HAS_SQLITE=true)
+else()
+    target_compile_definitions(package_test PRIVATE DB_HAS_SQLITE=false)
+endif()
+
 add_custom_target(run COMMAND package_test)

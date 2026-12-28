@@ -32,7 +32,7 @@ jobs:
       - name: Configure (Lua 5.4)
         if: matrix.lua-backend == 'lua54'
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB=ON -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON "-DFASTRULES_DB_BACKEND=sqlite3;postgresql" -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db;postgresql" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
 
       # NOTE: FASTRULES_USE_LUAJIT is not implemented in CMakeLists.txt, so this
       # leg currently builds the same configuration as lua54. Kept so the matrix
@@ -40,7 +40,7 @@ jobs:
       - name: Configure (LuaJIT)
         if: matrix.lua-backend == 'luajit'
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB=ON -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
 
       - name: Build
         run: cmake --build build --config Release
@@ -55,11 +55,10 @@ jobs:
           sudo apt update
           # libspdlog-dev is required: CMakeLists does find_package(spdlog CONFIG
           # REQUIRED) unconditionally, and its absence was what failed configure.
-          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev nlohmann-json3-dev libpugixml-dev libsqlite3-dev libpq-dev
-          # SOCI is not in standard Ubuntu repos; skip DB extension on Ubuntu CI
+          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev nlohmann-json3-dev libpugixml-dev libsqlite3-dev libsoci-dev
 
       - name: Configure
-        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB=OFF
+        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON
 
       - name: Build
         run: cmake --build build
@@ -68,6 +67,44 @@ jobs:
       # ctest resolves this regardless of generator.
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  # The DB extension with PostgreSQL alone, on the Ubuntu and PostgreSQL versions that
+  # servers use.
+  postgresql:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fastrules
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev libsoci-dev libpq-dev
+
+      - name: Configure
+        run: |
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON \
+            -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_JSON_EXT=OFF -DFASTRULES_BUILD_XML_EXT=OFF \
+            -DFASTRULES_DB_BACKEND=postgresql
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      # --no-tests=error: a missing SOCI only gives a warning when configuring.
+      - name: Test
+        env:
+          FASTRULES_TEST_POSTGRESQL: host=localhost dbname=fastrules user=fastrules
+        run: |
+          ctest --test-dir build --output-on-failure --no-tests=error -R fastrules-db-tests-postgresql
+          ctest --test-dir build --output-on-failure -R 'installed_package|fetchcontent'
 
   sanitizer-tsan:
     runs-on: ubuntu-latest

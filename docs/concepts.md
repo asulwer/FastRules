@@ -95,7 +95,11 @@ Rules can depend on other rules:
 ```cpp
 auto first = fastrules::Rule::create(1, "age >= 18").withName("adult").build();
 auto second = fastrules::Rule::create(2, "true").dependsOn("adult").build();  // Runs after "adult"
+auto third = fastrules::Rule::create(3, "true").dependsOn(1).build();         // The same, by id
 ```
+
+A rule can also read how an earlier one ended, by name or id:
+`context.getResult("adult").success` or `context.getResult(1).success`.
 
 ## Parallel Execution
 

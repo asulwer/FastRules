@@ -115,6 +115,7 @@ std::ofstream("rules.json") << json;
 | `rules[].isActive` | bool | No | Enabled/disabled (default true) |
 | `rules[].childRules` | array | No | Nested child rules, with the same fields |
 | `rules[].dependsOnRuleName` | string | No | Name of the rule that must pass first |
+| `rules[].dependsOnRuleId` | int | No | The same, by id. Set only one of the two |
 | `rules[].timeout` | int or string | No | Per-rule timeout: milliseconds, or `"500ms"`, `"5s"`, `"1m"` |
 | `rules[].cacheDuration` | int or string | No | Cache duration, written like `timeout` |
 

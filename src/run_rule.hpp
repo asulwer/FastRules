@@ -3,6 +3,7 @@
 // Internal: decides whether a rule runs. Shared by every execution method, so
 // that they all treat failed dependencies and cancellation the same way.
 
+#include "dependency.hpp"
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
@@ -34,11 +35,8 @@ inline std::optional<RuleResult> resultWithoutRunning(const Rule& rule, const Ru
     if (stopToken.stop_requested()) {
         return skippedResult(rule, "Cancelled before the rule started", true);
     }
-    if (rule.dependsOnRuleName.has_value()) {
-        const auto dependency = context.getResult(*rule.dependsOnRuleName);
-        if (!dependency.has_value() || !dependency->isSuccess()) {
-            return skippedResult(rule, "Dependency failed: " + *rule.dependsOnRuleName);
-        }
+    if (hasDependency(rule) && !hasDependencySucceeded(rule, context)) {
+        return skippedResult(rule, "Dependency failed: " + dependencyText(rule));
     }
     return std::nullopt;
 }

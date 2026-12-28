@@ -9,8 +9,8 @@
 namespace fastrules::ext::detail {
 
 enum class XmlRuleFormat {
-    Loader,     ///< XmlLoader: `<dependsOnRuleName>` and `<description>` elements
-    Repository, ///< XmlRuleRepository: `dependsOn` and `description` attributes
+    Loader,     ///< XmlLoader: `<dependsOnRuleName>`, `<dependsOnRuleId>` and `<description>` elements
+    Repository, ///< XmlRuleRepository: `dependsOn`, `dependsOnId` and `description` attributes
 };
 
 /// Read a rule and its children.

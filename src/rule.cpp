@@ -1,4 +1,5 @@
 #include "fastrules/rule.hpp"
+#include "dependency.hpp"
 #include "fastrules/expression_validator.hpp"
 #include "fastrules/logger.hpp"
 #include "fastrules/lua_engine.hpp"
@@ -41,6 +42,7 @@ Rule::Rule(const Rule& other) {
     cacheDuration = other.cacheDuration;
     timeout = other.timeout;
     dependsOnRuleName = other.dependsOnRuleName;
+    dependsOnRuleId = other.dependsOnRuleId;
     rateLimiter = other.rateLimiter;
     isCompiled = other.isCompiled;
     isValidated = other.isValidated;
@@ -83,6 +85,7 @@ Rule& Rule::operator=(const Rule& other) {
         cacheDuration = other.cacheDuration;
         timeout = other.timeout;
         dependsOnRuleName = other.dependsOnRuleName;
+        dependsOnRuleId = other.dependsOnRuleId;
         rateLimiter = other.rateLimiter;
         isCompiled = other.isCompiled;
         isValidated = other.isValidated;
@@ -197,8 +200,8 @@ void appendSource(std::string& key, const Rule& rule) {
     appendText(key, rule.name);
     appendText(key, rule.expression);
     appendText(key, rule.action);
-    key += rule.dependsOnRuleName.has_value() ? '>' : '.';
-    appendText(key, rule.dependsOnRuleName.value_or(""));
+    key += rule.dependsOnRuleId.has_value() ? '#' : rule.dependsOnRuleName.has_value() ? '>' : '.';
+    appendText(key, detail::dependencyText(rule));
     key += '(';
     for (const auto& child : rule.childRules) {
         appendSource(key, *child);
@@ -221,7 +224,7 @@ ChildPlan planChildren(const std::vector<std::shared_ptr<Rule>>& children) {
     plan.dependency.assign(children.size(), kNoSibling);
 
     const bool hasDependencies =
-        std::any_of(children.begin(), children.end(), [](const auto& c) { return c->dependsOnRuleName.has_value(); });
+        std::any_of(children.begin(), children.end(), [](const auto& c) { return detail::hasDependency(*c); });
     if (!hasDependencies) {
         for (std::size_t i = 0; i < children.size(); ++i) {
             plan.order.push_back(i);
@@ -229,18 +232,11 @@ ChildPlan planChildren(const std::vector<std::shared_ptr<Rule>>& children) {
         return plan;
     }
 
-    std::unordered_map<std::string, std::size_t> byName;
     for (std::size_t i = 0; i < children.size(); ++i) {
-        if (!children[i]->name.empty()) {
-            byName.try_emplace(children[i]->name, i);
-        }
-    }
-    for (std::size_t i = 0; i < children.size(); ++i) {
-        const auto& dependencyName = children[i]->dependsOnRuleName;
-        if (dependencyName.has_value()) {
-            if (auto it = byName.find(*dependencyName); it != byName.end()) {
-                plan.dependency[i] = it->second;
-            }
+        const auto it = std::find_if(children.begin(), children.end(),
+                                     [&](const auto& other) { return detail::isDependency(*children[i], *other); });
+        if (it != children.end()) {
+            plan.dependency[i] = static_cast<std::size_t>(it - children.begin());
         }
     }
 
@@ -273,25 +269,66 @@ void appendChildDependencies(std::string& key, const Rule& rule, const RuleConte
     const ChildPlan plan = planChildren(rule.childRules);
     for (std::size_t i = 0; i < rule.childRules.size(); ++i) {
         const Rule& child = *rule.childRules[i];
-        if (child.dependsOnRuleName.has_value() && plan.dependency[i] == kNoSibling) {
-            const auto outcome = context.getResult(*child.dependsOnRuleName);
-            key += outcome.has_value() && outcome->isSuccess() ? '1' : '0';
+        if (detail::hasDependency(child) && plan.dependency[i] == kNoSibling) {
+            key += detail::hasDependencySucceeded(child, context) ? '1' : '0';
         }
         appendChildDependencies(key, child, context);
     }
 }
 
-/// Check that every child dependency names a sibling or a top-level rule.
-void validateChildDependencies(const Rule& rule, const std::unordered_set<std::string>& topLevelNames) {
+/// Finds rules by id or name.
+class RuleIndex {
+  public:
+    RuleIndex() = default;
+    explicit RuleIndex(const std::vector<std::reference_wrapper<const Rule>>& rules) {
+        for (const auto& rule : rules) {
+            add(rule.get());
+        }
+    }
+
+    void add(const Rule& rule) {
+        byId_.try_emplace(rule.id, &rule);
+        if (!rule.name.empty()) {
+            byName_.try_emplace(rule.name, &rule);
+        }
+    }
+
+    /// The rule that @p rule depends on, or null.
+    [[nodiscard]] const Rule* dependencyOf(const Rule& rule) const {
+        if (rule.dependsOnRuleId.has_value()) {
+            const auto it = byId_.find(*rule.dependsOnRuleId);
+            return it == byId_.end() ? nullptr : it->second;
+        }
+        const auto it = rule.dependsOnRuleName.has_value() ? byName_.find(*rule.dependsOnRuleName) : byName_.end();
+        return it == byName_.end() ? nullptr : it->second;
+    }
+
+  private:
+    std::unordered_map<Rule::Id, const Rule*> byId_;
+    std::unordered_map<std::string, const Rule*> byName_;
+};
+
+void requireOneDependency(const Rule& rule) {
+    if (rule.dependsOnRuleId.has_value() && rule.dependsOnRuleName.has_value()) {
+        throw RuleValidationException("Rule '" + rule.resultKey()
+                                      + "' has both dependsOnRuleId and dependsOnRuleName; set only one");
+    }
+}
+
+/// Check that every child dependency is a sibling or a top-level rule.
+void validateChildDependencies(const Rule& rule, const RuleIndex& topLevel) {
+    for (const auto& child : rule.childRules) {
+        requireOneDependency(*child);
+    }
     const ChildPlan plan = planChildren(rule.childRules); // throws on a cycle
     for (std::size_t i = 0; i < rule.childRules.size(); ++i) {
         const Rule& child = *rule.childRules[i];
-        if (child.dependsOnRuleName.has_value() && plan.dependency[i] == kNoSibling
-            && !topLevelNames.contains(*child.dependsOnRuleName)) {
+        if (detail::hasDependency(child) && plan.dependency[i] == kNoSibling
+            && topLevel.dependencyOf(child) == nullptr) {
             throw RuleValidationException("Child rule '" + child.resultKey() + "' depends on non-existent rule: "
-                                          + *child.dependsOnRuleName + " (must be a sibling or a top-level rule)");
+                                          + detail::dependencyText(child) + " (must be a sibling or a top-level rule)");
         }
-        validateChildDependencies(child, topLevelNames);
+        validateChildDependencies(child, topLevel);
     }
 }
 
@@ -320,15 +357,7 @@ std::optional<std::string> Rule::buildCacheKey(const std::vector<RuleParameter>&
     return key;
 }
 
-std::size_t Rule::sourceFingerprint() const {
-    const std::hash<std::string> hasher;
-    std::size_t h = hasher(expression);
-    // Standard hash_combine mix.
-    h ^= hasher(action) + 0x9e3779b9U + (h << 6) + (h >> 2);
-    return h;
-}
-
-std::optional<Rule::EngineCompilation> Rule::lookupCompilation(const LuaEngine& engine) const {
+std::optional<Rule::CompiledRefs> Rule::lookupCompilation(const LuaEngine& engine) const {
     std::shared_lock<std::shared_mutex> lock(refsMutex_);
     auto it = engineCompilations_.find(engine.instanceId());
     if (it == engineCompilations_.end()) {
@@ -336,23 +365,24 @@ std::optional<Rule::EngineCompilation> Rule::lookupCompilation(const LuaEngine& 
     }
     // A resetState() on the engine throws away every compiled reference, so a
     // record from an older generation must not be trusted.
-    if (it->second.generation != engine.getGeneration()) {
+    const EngineCompilation& compilation = it->second;
+    if (compilation.generation != engine.getGeneration() || compilation.source->expression != expression
+        || compilation.source->action != action) {
         return std::nullopt;
     }
-    // `expression`/`action` are public fields that callers may reassign after
-    // compiling. If they changed, the cached chunk is stale and must not be
-    // reused - recompile instead of evaluating the previous source.
-    if (it->second.sourceHash != sourceFingerprint()) {
-        return std::nullopt;
-    }
-    return it->second;
+    return compilation.refs;
 }
 
-void Rule::ensureCompiledFor(LuaEngine& engine) {
-    if (lookupCompilation(engine).has_value()) {
-        return;
+Rule::CompiledRefs Rule::ensureCompiledFor(LuaEngine& engine) {
+    if (const auto refs = lookupCompilation(engine)) {
+        return *refs;
     }
     compile(engine);
+    if (const auto refs = lookupCompilation(engine)) {
+        return *refs;
+    }
+    // compile() can go over the memory limit and reset the Lua state halfway.
+    throw RuleExecutionException("The Lua state was reset while the rule was compiled");
 }
 
 void Rule::compile(LuaEngine& engine) {
@@ -367,7 +397,18 @@ void Rule::compile(LuaEngine& engine) {
 
     EngineCompilation compilation;
     compilation.generation = engine.getGeneration();
-    compilation.sourceHash = sourceFingerprint();
+    {
+        std::shared_lock<std::shared_mutex> lock(refsMutex_);
+        for (const auto& [engineId, other] : engineCompilations_) {
+            if (other.source->expression == expression && other.source->action == action) {
+                compilation.source = other.source;
+                break;
+            }
+        }
+    }
+    if (!compilation.source) {
+        compilation.source = std::make_shared<const Source>(Source{expression, action});
+    }
 
     if (!expression.empty()) {
         auto validation = ExpressionValidator::validate(expression);
@@ -388,7 +429,7 @@ void Rule::compile(LuaEngine& engine) {
             throw RuleCompilationException(oss.str());
         }
         try {
-            compilation.expressionRef = engine.compileExpression(expression);
+            compilation.refs.expression = engine.compileExpression(expression);
         } catch (const std::exception& e) {
             throw RuleCompilationException("Rule '" + std::to_string(id)
                                            + "': Failed to compile expression\n  Expression: " + expression
@@ -409,7 +450,7 @@ void Rule::compile(LuaEngine& engine) {
             throw RuleCompilationException(oss.str());
         }
         try {
-            compilation.actionRef = engine.compileAction(action);
+            compilation.refs.action = engine.compileAction(action);
         } catch (const std::exception& e) {
             throw RuleCompilationException("Rule '" + std::to_string(id) + "': Failed to compile action\n  Action: "
                                            + action + "\n  Error: " + e.what());
@@ -436,25 +477,20 @@ void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRu
 
     // === Circular dependency detection ===
     // Build a graph of all rules and detect cycles using DFS.
-    // Edges: dependsOnRuleName (horizontal) + parentRule (vertical from childRules)
+    // Edges: dependencies (horizontal) + parentRule (vertical from childRules)
 
     std::unordered_map<Id, std::vector<Id>> adjacency;
     std::unordered_map<Id, const Rule*> ruleById;
-    std::unordered_map<std::string, Id> ruleByName;
+    RuleIndex earlierRules;
 
     for (const auto& r : allRules) {
         const Rule& rule = r.get();
         ruleById[rule.id] = &rule;
-        if (!rule.name.empty()) {
-            ruleByName[rule.name] = rule.id;
-        }
+        earlierRules.add(rule);
 
-        // Add horizontal dependency edge (by name lookup)
-        if (rule.dependsOnRuleName.has_value()) {
-            auto it = ruleByName.find(rule.dependsOnRuleName.value());
-            if (it != ruleByName.end()) {
-                adjacency[rule.id].push_back(it->second);
-            }
+        // Add horizontal dependency edge
+        if (const Rule* dependency = earlierRules.dependencyOf(rule)) {
+            adjacency[rule.id].push_back(dependency->id);
         }
 
         // Add vertical edges: child -> parent (childRules creates parent -> child
@@ -539,137 +575,40 @@ void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRu
     }
 
     // === Dependency existence check ===
-    if (dependsOnRuleName.has_value()) {
-        bool found = false;
-        for (const auto& r : allRules) {
-            if (r.get().name == dependsOnRuleName.value()) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            throw RuleValidationException("Rule depends on non-existent rule: " + dependsOnRuleName.value());
-        }
+    requireOneDependency(*this);
+    const RuleIndex index(allRules);
+    if (detail::hasDependency(*this) && index.dependencyOf(*this) == nullptr) {
+        throw RuleValidationException("Rule depends on non-existent rule: " + detail::dependencyText(*this));
     }
 
     // === Child rule dependencies ===
-    std::unordered_set<std::string> topLevelNames;
-    for (const auto& r : allRules) {
-        if (!r.get().name.empty()) {
-            topLevelNames.insert(r.get().name);
-        }
-    }
-    validateChildDependencies(*this, topLevelNames);
+    validateChildDependencies(*this, index);
 
     isValidated = true;
 }
 
 bool Rule::hasCircularDependency(const std::vector<std::reference_wrapper<const Rule>>& allRules) const {
-    if (!dependsOnRuleName.has_value()) {
-        return false;
-    }
-
-    // Build lookup maps from allRules
-    std::unordered_map<int, const Rule*> ruleMap;
-    std::unordered_map<std::string, int> nameToId;
-    for (const auto& ref : allRules) {
-        ruleMap[ref.get().id] = &ref.get();
-        if (!ref.get().name.empty()) {
-            nameToId[ref.get().name] = ref.get().id;
-        }
-    }
-
-    // Follow the dependency chain
-    std::unordered_set<int> visited;
-    auto it = nameToId.find(dependsOnRuleName.value());
-    if (it == nameToId.end()) {
-        return false; // Dependency not found
-    }
-    int current = it->second;
-
-    while (current != 0) {
-        // Check if we've returned to the starting rule
-        if (current == id) {
+    const RuleIndex index(allRules);
+    std::unordered_set<const Rule*> visited;
+    for (const Rule* rule = index.dependencyOf(*this); rule != nullptr; rule = index.dependencyOf(*rule)) {
+        // Back at the start, or in a cycle between other rules.
+        if (rule->id == id || !visited.insert(rule).second) {
             return true;
         }
-
-        // Check if we've visited this rule before (cycle between other rules)
-        if (visited.count(current)) {
-            return true;
-        }
-        visited.insert(current);
-
-        // Move to next dependency
-        auto depIt = ruleMap.find(current);
-        if (depIt == ruleMap.end()) {
-            break;
-        }
-        const auto& nextName = depIt->second->dependsOnRuleName;
-        if (!nextName.has_value()) {
-            break;
-        }
-        auto nameIt = nameToId.find(nextName.value());
-        if (nameIt == nameToId.end()) {
-            break;
-        }
-        current = nameIt->second;
     }
-
     return false;
 }
 
 std::vector<Rule::Id> Rule::getDependencyChain(const std::vector<std::reference_wrapper<const Rule>>& allRules) const {
-    std::vector<Rule::Id> chain;
-    chain.push_back(id);
-
-    if (!dependsOnRuleName.has_value()) {
-        return chain;
-    }
-
-    // Build lookup map from allRules
-    std::unordered_map<int, const Rule*> ruleMap;
-    std::unordered_map<std::string, int> nameToId;
-    for (const auto& ref : allRules) {
-        ruleMap[ref.get().id] = &ref.get();
-        if (!ref.get().name.empty()) {
-            nameToId[ref.get().name] = ref.get().id;
+    const RuleIndex index(allRules);
+    std::vector<Rule::Id> chain{id};
+    std::unordered_set<const Rule*> visited;
+    for (const Rule* rule = index.dependencyOf(*this); rule != nullptr; rule = index.dependencyOf(*rule)) {
+        chain.push_back(rule->id);
+        if (!visited.insert(rule).second) {
+            break; // cycle
         }
     }
-
-    // Follow the dependency chain
-    std::unordered_set<int> visited;
-    auto nameIt = nameToId.find(dependsOnRuleName.value());
-    if (nameIt == nameToId.end()) {
-        return chain;
-    }
-    int current = nameIt->second;
-
-    while (current != 0) {
-        chain.push_back(current);
-
-        // Check for cycle
-        if (visited.count(current)) {
-            // Cycle detected - stop here
-            break;
-        }
-        visited.insert(current);
-
-        // Move to next dependency
-        auto ruleIt = ruleMap.find(current);
-        if (ruleIt == ruleMap.end()) {
-            break;
-        }
-        const auto& nextName = ruleIt->second->dependsOnRuleName;
-        if (!nextName.has_value()) {
-            break;
-        }
-        auto nextNameIt = nameToId.find(nextName.value());
-        if (nextNameIt == nameToId.end()) {
-            break;
-        }
-        current = nextNameIt->second;
-    }
-
     return chain;
 }
 
@@ -708,9 +647,9 @@ void Rule::storeInCache(const std::optional<std::string>& key, const RuleResult&
     }
 }
 
-void Rule::setFailure(RuleResult& result, const std::string& message, bool wasCached) noexcept {
+void Rule::setFailure(RuleResult& result, std::string message, bool wasCached) noexcept {
     result.success = false;
-    result.exception = RuleException(message);
+    result.exception = RuleException(std::move(message));
     if (!result.skipped) {
         PerformanceCounters::instance().recordExecution(false, false, wasCached, false, false);
     } else {
@@ -721,14 +660,22 @@ void Rule::setFailure(RuleResult& result, const std::string& message, bool wasCa
 RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
                          const std::stop_token& stopToken) {
     auto log = fastrules::logger();
-    std::string ruleName = !name.empty() ? name : std::to_string(id);
-    log->trace("Executing rule {}", ruleName);
+    // Asked once: even a call that logs nothing takes noticeable time here.
+    const bool logsInfo = log->should_log(spdlog::level::info) || log->should_backtrace();
+    const bool logsDebug = log->should_log(spdlog::level::debug) || log->should_backtrace();
+    const std::string idText = name.empty() ? std::to_string(id) : std::string();
+    const std::string& ruleName = name.empty() ? idText : name;
+    if (logsDebug) {
+        log->trace("Executing rule {}", ruleName);
+    }
 
     // Preference: inactive rules are completely skipped - no result, no
     // evaluation. Checked before the cache, so that switching a rule off takes
     // effect immediately.
     if (!isActive) {
-        log->debug("Rule {} inactive - skipped", ruleName);
+        if (logsDebug) {
+            log->debug("Rule {} inactive - skipped", ruleName);
+        }
         RuleResult skipped;
         skipped.ruleName = name;
         skipped.ruleId = id;
@@ -755,7 +702,9 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
             cacheKey.reset();
         }
         if (!cacheKey.has_value()) {
-            log->debug("Rule {} not cached: its parameters cannot be used as a cache key", ruleName);
+            if (logsDebug) {
+                log->debug("Rule {} not cached: its parameters cannot be used as a cache key", ruleName);
+            }
         }
     }
     if (cacheKey.has_value()) {
@@ -765,7 +714,9 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
             // Check if cache entry is still valid (not expired and same generation)
             if (std::chrono::steady_clock::now() < it->second.expiresAt && it->second.generation == cacheGeneration_) {
                 // Cache hit - return cached result
-                log->debug("Cache hit for rule {}", ruleName);
+                if (logsDebug) {
+                    log->debug("Cache hit for rule {}", ruleName);
+                }
                 PerformanceCounters::instance().recordExecution(it->second.result->isSuccess(), false, true, false,
                                                                 false);
                 // Dependent rules look the outcome up in the context.
@@ -773,7 +724,9 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
                 return *it->second.result;
             }
             // Cache expired or invalidated - remove it
-            log->debug("Cache expired or invalidated for rule {}", ruleName);
+            if (logsDebug) {
+                log->debug("Cache expired or invalidated for rule {}", ruleName);
+            }
             cache_.erase(it);
         }
     }
@@ -798,14 +751,16 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         // would never have matched a lookup that only ever used the id.
         // isAllowed() returns true for unconfigured keys, so checking both is
         // safe: whichever one the caller configured is the one that applies.
-        const std::string idKey = std::to_string(id);
-        bool allowed = limiter->isAllowed(idKey);
-        if (allowed && !name.empty() && name != idKey) {
-            allowed = limiter->isAllowed(name);
-        }
-        if (!allowed) {
-            log->warn("Rate limit exceeded for rule {}", ruleName);
-            throw RateLimitException("Rate limit exceeded for rule '" + ruleName + "'");
+        if (limiter->hasLimits()) {
+            const std::string idKey = std::to_string(id);
+            bool allowed = limiter->isAllowed(idKey);
+            if (allowed && !name.empty() && name != idKey) {
+                allowed = limiter->isAllowed(name);
+            }
+            if (!allowed) {
+                log->warn("Rate limit exceeded for rule {}", ruleName);
+                throw RateLimitException("Rate limit exceeded for rule '" + ruleName + "'");
+            }
         }
 
         // Validate parameter types before execution
@@ -813,7 +768,9 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
 
         // Step 1: Execute child rules (bottom-up / bubble-up)
         if (!childRules.empty()) {
-            log->debug("Executing {} child rules for rule {}", childRules.size(), ruleName);
+            if (logsDebug) {
+                log->debug("Executing {} child rules for rule {}", childRules.size(), ruleName);
+            }
             result.childResults = executeChildRules(engine, context, parameters, stopToken);
 
             if (std::any_of(result.childResults.begin(), result.childResults.end(),
@@ -824,7 +781,9 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
             // Preference: parent only evaluates if ALL children pass
             for (const auto& childResult : result.childResults) {
                 if (!childResult.isSuccess()) {
-                    log->info("Child rule {} failed - parent {} aborted", childResult.ruleName, ruleName);
+                    if (logsInfo) {
+                        log->info("Child rule {} failed - parent {} aborted", childResult.ruleName, ruleName);
+                    }
                     setFailure(result, "Child rule " + childResult.ruleName + " failed");
                     storeInCache(cacheKey, result);
                     context.setResult(resultKey(), result);
@@ -834,11 +793,16 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         }
 
         // Step 2: Evaluate parent expression (only if all children passed)
-        if (!expression.empty()) {
-            log->trace("Evaluating expression for rule {}: {}", id, expression);
-            bool exprResult = evaluateExpression(engine, context, parameters, stopToken);
+        const CompiledRefs refs = ensureCompiledFor(engine);
+        if (refs.expression.has_value()) {
+            if (logsDebug) {
+                log->trace("Evaluating expression for rule {}: {}", id, expression);
+            }
+            bool exprResult = engine.evaluateExpression(*refs.expression, parameters, context, timeout, stopToken);
             if (!exprResult) {
-                log->info("Rule {} expression evaluated to false", ruleName);
+                if (logsInfo) {
+                    log->info("Rule {} expression evaluated to false", ruleName);
+                }
                 setFailure(result, "Expression evaluated to false");
                 storeInCache(cacheKey, result);
                 context.setResult(resultKey(), result);
@@ -847,17 +811,21 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         }
 
         // Step 3: Execute action (only if expression passed)
-        if (!action.empty()) {
+        if (refs.action.has_value()) {
             // Last chance to stop without side effects.
             if (stopToken.stop_requested()) {
                 throw RuleCancelledException("Cancelled before the action started");
             }
-            log->trace("Executing action for rule {}: {}", id, action);
-            executeAction(engine, context, parameters, stopToken);
+            if (logsDebug) {
+                log->trace("Executing action for rule {}: {}", id, action);
+            }
+            engine.executeAction(*refs.action, parameters, context, timeout, stopToken);
         }
 
         result.success = true;
-        log->debug("Rule {} executed successfully", ruleName);
+        if (logsDebug) {
+            log->debug("Rule {} executed successfully", ruleName);
+        }
         // Record successful execution
         PerformanceCounters::instance().recordExecution(true, false, false, false, false);
 
@@ -887,8 +855,9 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         context.setLastError(resultKey(), ex.what());
     } catch (const std::exception& ex) {
         log->error("Standard exception in rule {}: {}", ruleName, ex.what());
-        setFailure(result, ex.what());
-        context.setLastError(resultKey(), ex.what());
+        const std::string message = "Rule '" + resultKey() + "': " + ex.what();
+        setFailure(result, message);
+        context.setLastError(resultKey(), message);
     } catch (...) {
         log->critical("Unknown exception during rule {} execution", id);
         setFailure(result, "Unknown exception during rule execution");
@@ -931,27 +900,25 @@ std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& 
         RuleResult& result = results[index];
 
         bool dependencyMet = true;
-        if (child.isActive && child.dependsOnRuleName.has_value()) {
-            if (plan.dependency[index] != kNoSibling) {
-                // Read siblings from the local results, not the context: with
-                // executeParallel the context is shared, and another rule may
-                // have a child of the same name.
-                dependencyMet = results[plan.dependency[index]].isSuccess();
-            } else {
-                const auto outcome = context.getResult(*child.dependsOnRuleName);
-                dependencyMet = outcome.has_value() && outcome->isSuccess();
-            }
+        if (child.isActive && detail::hasDependency(child)) {
+            // Read siblings from the local results, not the context: with
+            // executeParallel the context is shared, and another rule may
+            // have a child of the same name.
+            const std::size_t sibling = plan.dependency[index];
+            dependencyMet =
+                sibling != kNoSibling ? results[sibling].isSuccess() : detail::hasDependencySucceeded(child, context);
         }
 
         if (dependencyMet) {
             result = child.execute(engine, context, parameters, stopToken);
         } else {
-            result = detail::skippedResult(child, "Dependency failed: " + *child.dependsOnRuleName);
+            result = detail::skippedResult(child, "Dependency failed: " + detail::dependencyText(child));
         }
 
-        // Key off the child Rule (not result.ruleName) so unnamed children get
-        // distinct "#<id>" keys instead of all colliding on "".
-        context.setResult(child.resultKey(), result);
+        // A rule that ran has stored its result itself.
+        if (result.skipped) {
+            context.setResult(child.resultKey(), result);
+        }
     }
 
     return results;
@@ -962,45 +929,6 @@ void Rule::setTimeout(std::chrono::milliseconds to) {
         throw RuleValidationException("Timeout must be greater than zero");
     }
     timeout = to;
-}
-
-bool Rule::evaluateExpression(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-                              const std::stop_token& stopToken) {
-    auto ref = getExpressionRef(engine);
-    if (ref == -1) {
-        return true; // No expression = pass
-    }
-    return engine.evaluateExpression(ref, parameters, context, timeout, stopToken);
-}
-
-void Rule::executeAction(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-                         const std::stop_token& stopToken) {
-    auto ref = getActionRef(engine);
-    if (ref == -1) {
-        return;
-    }
-    engine.executeAction(ref, parameters, context, timeout, stopToken);
-}
-
-int Rule::getExpressionRef(LuaEngine& engine) {
-    // Never fall back to another engine's reference: references are indices
-    // into a specific Lua state's registry, and different engines routinely
-    // hand out the same numeric ids for entirely different chunks.
-    ensureCompiledFor(engine);
-    auto compilation = lookupCompilation(engine);
-    if (compilation.has_value() && compilation->expressionRef.has_value()) {
-        return compilation->expressionRef.value();
-    }
-    return -1;
-}
-
-int Rule::getActionRef(LuaEngine& engine) {
-    ensureCompiledFor(engine);
-    auto compilation = lookupCompilation(engine);
-    if (compilation.has_value() && compilation->actionRef.has_value()) {
-        return compilation->actionRef.value();
-    }
-    return -1;
 }
 
 // Static factory methods for predicates

@@ -108,6 +108,32 @@ FASTRULES_C_API fastrules_error_t fastrules_workflow_set_rule_priority(fastrules
                                                                        int priority);
 
 /**
+ * Make a rule wait for another rule, given by ID. It only runs if that rule succeeded.
+ * Replaces an earlier dependency of the rule.
+ * @param engine Engine handle
+ * @param workflow Workflow handle
+ * @param rule_id ID of the rule that waits
+ * @param depends_on_id ID of the rule that must succeed first
+ * @return Error code
+ */
+FASTRULES_C_API fastrules_error_t fastrules_workflow_set_rule_dependency(fastrules_engine_t engine,
+                                                                         fastrules_workflow_t workflow, int rule_id,
+                                                                         int depends_on_id);
+
+/**
+ * Like fastrules_workflow_set_rule_dependency(), with the other rule given by name.
+ * @param engine Engine handle
+ * @param workflow Workflow handle
+ * @param rule_id ID of the rule that waits
+ * @param depends_on_name Name of the rule that must succeed first
+ * @return Error code
+ */
+FASTRULES_C_API fastrules_error_t fastrules_workflow_set_rule_dependency_by_name(fastrules_engine_t engine,
+                                                                                 fastrules_workflow_t workflow,
+                                                                                 int rule_id,
+                                                                                 const char* depends_on_name);
+
+/**
  * Register a custom type with the engine.
  *
  * This allows complex objects (like Customer) to be passed to rules.
@@ -280,6 +306,37 @@ FASTRULES_C_API fastrules_error_t fastrules_workflow_execute(fastrules_engine_t 
 FASTRULES_C_API fastrules_error_t fastrules_workflow_execute_parallel(fastrules_engine_t engine,
                                                                       fastrules_workflow_t workflow,
                                                                       const char* params_str, char** results);
+
+/**
+ * Execute one rule, given by ID, together with the rules it depends on.
+ *
+ * Parameters and results have the same format as for fastrules_workflow_execute().
+ * Fails if no rule, or more than one, has this ID.
+ *
+ * @param engine Engine handle
+ * @param workflow Workflow handle
+ * @param rule_id ID of the rule
+ * @param params_str Parameter string
+ * @param result Output: the result of that rule. Caller must free with fastrules_free()
+ * @return Error code
+ */
+FASTRULES_C_API fastrules_error_t fastrules_workflow_execute_rule(fastrules_engine_t engine,
+                                                                  fastrules_workflow_t workflow, int rule_id,
+                                                                  const char* params_str, char** result);
+
+/**
+ * Like fastrules_workflow_execute_rule(), with the rule given by name.
+ * @param engine Engine handle
+ * @param workflow Workflow handle
+ * @param rule_name Name of the rule
+ * @param params_str Parameter string
+ * @param result Output: the result of that rule. Caller must free with fastrules_free()
+ * @return Error code
+ */
+FASTRULES_C_API fastrules_error_t fastrules_workflow_execute_rule_by_name(fastrules_engine_t engine,
+                                                                          fastrules_workflow_t workflow,
+                                                                          const char* rule_name, const char* params_str,
+                                                                          char** result);
 
 /**
  * Free memory allocated by FastRules (for result strings).

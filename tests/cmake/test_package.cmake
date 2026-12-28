@@ -23,6 +23,7 @@ set(configure "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/../package" -G "$
 execute_process(
     COMMAND ${configure} -B "${work}/core"
     COMMAND ${configure} -B "${work}/build" "-DCOMPONENTS=${COMPONENTS}"
+        "-DFASTRULES_DB_BACKEND=${DB_BACKEND}"
     RESULTS_VARIABLE results
 )
 if(NOT results STREQUAL "0;0")
@@ -30,7 +31,7 @@ if(NOT results STREQUAL "0;0")
 endif()
 
 # The core alone must not ask for the dependencies of the extensions.
-file(STRINGS "${work}/core/CMakeCache.txt" extra REGEX "^(nlohmann_json|pugixml|SOCI)_DIR")
+file(STRINGS "${work}/core/CMakeCache.txt" extra REGEX "^(nlohmann_json|pugixml|SOCI|FASTRULES_SOCI_INCLUDE)_DIR")
 if(extra)
     message(FATAL_ERROR "The core looked for: ${extra}")
 endif()

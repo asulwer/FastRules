@@ -299,6 +299,47 @@ fastrules_error_t fastrules_workflow_set_rule_priority(fastrules_engine_t engine
     }
 }
 
+} // extern "C"
+
+template<typename Dependency>
+static fastrules_error_t set_dependency(fastrules_engine_t engine, fastrules_workflow_t workflow, int rule_id,
+                                        std::optional<Dependency> Rule::* field, Dependency dependency) {
+    for (auto& rule : workflow->workflow->rules) {
+        if (rule->id == rule_id) {
+            rule->dependsOnRuleId.reset();
+            rule->dependsOnRuleName.reset();
+            (*rule).*field = std::move(dependency);
+            return FASTRULES_OK;
+        }
+    }
+    set_error(engine, "Rule not found");
+    return FASTRULES_ERROR_UNKNOWN;
+}
+
+extern "C" {
+
+fastrules_error_t fastrules_workflow_set_rule_dependency(fastrules_engine_t engine, fastrules_workflow_t workflow,
+                                                         int rule_id, int depends_on_id) {
+    if (!engine || !workflow) {
+        return FASTRULES_ERROR_NULL_PTR;
+    }
+    return set_dependency(engine, workflow, rule_id, &Rule::dependsOnRuleId, depends_on_id);
+}
+
+fastrules_error_t fastrules_workflow_set_rule_dependency_by_name(fastrules_engine_t engine,
+                                                                 fastrules_workflow_t workflow, int rule_id,
+                                                                 const char* depends_on_name) {
+    if (!engine || !workflow || !depends_on_name) {
+        return FASTRULES_ERROR_NULL_PTR;
+    }
+    try {
+        return set_dependency(engine, workflow, rule_id, &Rule::dependsOnRuleName, std::string(depends_on_name));
+    } catch (const std::exception& e) {
+        set_error(engine, e.what());
+        return FASTRULES_ERROR_UNKNOWN;
+    }
+}
+
 // ============================================================================
 // Type Registration (for complex objects like Customer)
 // ============================================================================
@@ -492,6 +533,40 @@ fastrules_error_t fastrules_workflow_execute_parallel(fastrules_engine_t engine,
         set_error(engine, e.what());
         return FASTRULES_ERROR_EXECUTION_FAILED;
     }
+}
+
+} // extern "C"
+
+// @p rule is an id or a name.
+template<typename IdOrName>
+static fastrules_error_t execute_rule(fastrules_engine_t engine, fastrules_workflow_t workflow, const IdOrName& rule,
+                                      const char* params_str, char** result) {
+    try {
+        *result = format_results({workflow->workflow->executeRule(*engine->engine, rule, parse_params(params_str))});
+        return *result ? FASTRULES_OK : FASTRULES_ERROR_MEMORY;
+    } catch (const std::exception& e) {
+        set_error(engine, e.what());
+        return FASTRULES_ERROR_EXECUTION_FAILED;
+    }
+}
+
+extern "C" {
+
+fastrules_error_t fastrules_workflow_execute_rule(fastrules_engine_t engine, fastrules_workflow_t workflow, int rule_id,
+                                                  const char* params_str, char** result) {
+    if (!engine || !workflow || !result) {
+        return FASTRULES_ERROR_NULL_PTR;
+    }
+    return execute_rule(engine, workflow, rule_id, params_str, result);
+}
+
+fastrules_error_t fastrules_workflow_execute_rule_by_name(fastrules_engine_t engine, fastrules_workflow_t workflow,
+                                                          const char* rule_name, const char* params_str,
+                                                          char** result) {
+    if (!engine || !workflow || !rule_name || !result) {
+        return FASTRULES_ERROR_NULL_PTR;
+    }
+    return execute_rule<std::string>(engine, workflow, rule_name, params_str, result);
 }
 
 void fastrules_free(char* ptr) {

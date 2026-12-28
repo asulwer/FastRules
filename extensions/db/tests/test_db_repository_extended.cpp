@@ -6,15 +6,15 @@
 #include <iostream>
 #include <memory>
 #include <soci/soci.h>
-#include <soci/sqlite3/soci-sqlite3.h>
 #include <vector>
+
+#include "open_database.hpp"
 
 using namespace fastrules;
 using namespace fastrules::ext;
 
 TEST_CASE("DbRuleRepository extended functionality") {
-    // Create in-memory SQLite database for testing
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
 
     // Create repository
     DbRuleRepository repository(session);
@@ -66,8 +66,7 @@ TEST_CASE("DbRuleRepository extended functionality") {
 }
 
 TEST_CASE("DbRuleRepository bulk operations") {
-    // Create in-memory SQLite database for testing
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
 
     // Create repository
     DbRuleRepository repository(session);
@@ -131,8 +130,7 @@ TEST_CASE("DbRuleRepository bulk operations") {
 }
 
 TEST_CASE("DbRuleRepository edge cases") {
-    // Create in-memory SQLite database for testing
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
 
     // Create repository
     DbRuleRepository repository(session);
@@ -194,8 +192,7 @@ TEST_CASE("DbRuleRepository edge cases") {
 }
 
 TEST_CASE("DbRuleRepository error handling") {
-    // Create in-memory SQLite database for testing
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
 
     // Create repository
     DbRuleRepository repository(session);
@@ -215,8 +212,7 @@ TEST_CASE("DbRuleRepository error handling") {
 }
 
 TEST_CASE("DbWorkflowRepository extended functionality") {
-    // Create in-memory SQLite database for testing
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
 
     // Create repositories
     DbRuleRepository ruleRepository(session);
@@ -279,7 +275,7 @@ TEST_CASE("DbRuleRepository thread safety") {
     // SOCI sessions are not thread-safe, so each worker gets its own in-memory
     // repository. The mutex in DbRuleRepository still protects each session.
     auto makeRepo = []() {
-        auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+        auto session = openDatabase();
         auto repo = std::make_shared<DbRuleRepository>(session);
         repo->createSchema();
         return repo;
@@ -333,8 +329,7 @@ TEST_CASE("DbRuleRepository thread safety") {
 }
 
 TEST_CASE("DbRuleRepository performance") {
-    // Create in-memory SQLite database for testing
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
 
     // Create repository
     DbRuleRepository repository(session);
@@ -375,8 +370,7 @@ TEST_CASE("DbRuleRepository performance") {
 }
 
 TEST_CASE("DbRuleRepository complex scenarios") {
-    // Create in-memory SQLite database for testing
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
 
     // Create repository
     DbRuleRepository repository(session);

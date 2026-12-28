@@ -40,6 +40,7 @@
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
+#include "member_uses.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -388,7 +389,7 @@ LuaEngine::~LuaEngine() {
 }
 
 LuaEngine::LuaEngine(LuaEngine&& other) noexcept
-    : refToBackendId_(std::move(other.refToBackendId_)), coroutineRegistry_(std::move(other.coroutineRegistry_)),
+    : chunks_(std::move(other.chunks_)), coroutineRegistry_(std::move(other.coroutineRegistry_)),
       coroutineHandles_(std::move(other.coroutineHandles_)), paramNames_(std::move(other.paramNames_)),
       nextRefId_(other.nextRefId_), backend_(std::move(other.backend_)), typeRegistry_(std::move(other.typeRegistry_)),
       actionCallbacks_(std::move(other.actionCallbacks_)), compileCount_(other.compileCount_.load()),
@@ -397,6 +398,8 @@ LuaEngine::LuaEngine(LuaEngine&& other) noexcept
     // engine, so the identity must move too - otherwise rules that already
     // cached references against `other` would silently stop matching.
     instanceId_ = other.instanceId_;
+    strict_ = other.strict_;
+    declaredParameters_ = std::move(other.declaredParameters_);
     maxExpressionLength_ = other.maxExpressionLength_;
     autoResetThresholdKB_ = other.autoResetThresholdKB_;
     logger_ = std::move(other.logger_);
@@ -411,7 +414,7 @@ LuaEngine& LuaEngine::operator=(LuaEngine&& other) noexcept {
             }
         }
         backend_ = std::move(other.backend_);
-        refToBackendId_ = std::move(other.refToBackendId_);
+        chunks_ = std::move(other.chunks_);
         coroutineRegistry_ = std::move(other.coroutineRegistry_);
         coroutineHandles_ = std::move(other.coroutineHandles_);
         paramNames_ = std::move(other.paramNames_);
@@ -421,6 +424,8 @@ LuaEngine& LuaEngine::operator=(LuaEngine&& other) noexcept {
         actionCallbacks_ = std::move(other.actionCallbacks_);
         compileCount_ = other.compileCount_.load();
         generation_ = other.generation_.load();
+        strict_ = other.strict_;
+        declaredParameters_ = std::move(other.declaredParameters_);
         maxExpressionLength_ = other.maxExpressionLength_;
         autoResetThresholdKB_ = other.autoResetThresholdKB_;
         logger_ = std::move(other.logger_);
@@ -432,10 +437,12 @@ std::unique_ptr<LuaEngine> LuaEngine::clone() const {
     auto engine = std::make_unique<LuaEngine>();
     engine->typeRegistry_ = typeRegistry_;
     engine->actionCallbacks_ = actionCallbacks_;
-    // NOTE: Do NOT copy refToBackendId_ or paramNames_ - these are tied to
+    // NOTE: Do NOT copy chunks_ or paramNames_ - these are tied to
     // the original Lua state. The cloned engine will compile its own refs.
     // The clone also keeps the fresh instanceId_ assigned by its constructor,
     // so callers caching per-engine state treat it as a distinct engine.
+    engine->setStrict(strict_);
+    engine->declaredParameters_ = declaredParameters_;
     engine->maxExpressionLength_ = maxExpressionLength_;
     engine->compileCount_.store(compileCount_.load());
     // A clone starts a brand-new Lua state, so its generation restarts at 0.
@@ -478,78 +485,66 @@ void LuaEngine::setupEnvironment() {
         LUA_MASKCOUNT, 1000);
 }
 
-void LuaEngine::setupContextTable(RuleContext& context) {
-    // Set the thread-local context for this execution
-    currentContext_ = &context;
-
-    // Get the context table
-    auto ctxTbl = backend_->getGlobal("context");
-
-    // If context table doesn't exist or isn't a table, recreate it
-    if (!ctxTbl || !ctxTbl->isTable()) {
-        ctxTbl = backend_->createTable();
-        backend_->setGlobal("context", *ctxTbl);
+int LuaEngine::contextGetResult(lua_State* L) {
+    if (currentContext_ == nullptr) {
+        lua_pushnil(L);
+        return 1;
     }
-
-    // Create getResult function directly using Lua C API
-    lua_State* L = backend_->state();
-
-    if (L) {
-        // Get the context table onto the stack
-        lua_getglobal(L, "context");
-        if (lua_istable(L, -1)) {
-            // Push the key
-            lua_pushstring(L, "getResult");
-
-            // Push the C closure with the engine pointer as upvalue
-            lua_pushlightuserdata(L, this);
-            lua_pushcclosure(
-                L,
-                [](lua_State* L) -> int {
-                    // Get the engine pointer from upvalue
-                    auto* engine = static_cast<LuaEngine*>(lua_touserdata(L, lua_upvalueindex(1)));
-                    if (!engine || !engine->currentContext_) {
-                        lua_pushnil(L);
-                        return 1;
-                    }
-
-                    // Get the rule name argument
-                    std::string ruleName;
-                    if (lua_isstring(L, 1)) {
-                        ruleName = lua_tostring(L, 1);
-                    } else if (lua_isnumber(L, 1)) {
-                        ruleName = std::to_string(static_cast<int>(lua_tonumber(L, 1)));
-                    } else {
-                        ruleName = "";
-                    }
-
-                    // Get the result from context
-                    auto result = engine->currentContext_->getResult(ruleName);
-
-                    // Create return table
-                    lua_newtable(L);
-                    if (result.has_value()) {
-                        lua_pushboolean(L, result->success);
-                        lua_setfield(L, -2, "success");
-                        lua_pushstring(L, result->ruleName.c_str());
-                        lua_setfield(L, -2, "ruleId");
-                    } else {
-                        lua_pushboolean(L, false);
-                        lua_setfield(L, -2, "success");
-                        lua_pushstring(L, ruleName.c_str());
-                        lua_setfield(L, -2, "ruleId");
-                    }
-
-                    return 1; // Return the table
-                },
-                1);
-
-            // Set context.getResult = function
-            lua_settable(L, -3);
+    lua_settop(L, 1);
+    bool success = false;
+    {
+        std::optional<RuleContext::Outcome> outcome;
+        if (lua_type(L, 1) == LUA_TNUMBER) {
+            outcome = currentContext_->getOutcome(static_cast<int>(lua_tointeger(L, 1)));
         }
-        lua_pop(L, 1); // Pop the context table
+        if (!outcome.has_value()) {
+            // By name. A name may also consist of digits.
+            const char* text = lua_tostring(L, 1);
+            const std::string name = text != nullptr ? text : "";
+            const auto result = currentContext_->getResult(name);
+            outcome = result.has_value() ? RuleContext::Outcome{result->ruleName, result->isSuccess()}
+                                         : RuleContext::Outcome{name};
+        }
+        success = outcome->success;
+        lua_pushlstring(L, outcome->ruleName.data(), outcome->ruleName.size());
     }
+    lua_createtable(L, 0, 2);
+    lua_pushboolean(L, success ? 1 : 0);
+    lua_setfield(L, -2, "success");
+    lua_pushvalue(L, 2);
+    lua_setfield(L, -2, "ruleId");
+    return 1;
 }
+
+/// Everything that is set while compiled code runs, and undone afterwards, also
+/// after an error: parameters may point at data of the caller.
+class LuaEngine::Run {
+  public:
+    Run(LuaEngine& engine, const std::vector<std::string>& optionalNames, const std::vector<RuleParameter>& parameters,
+        RuleContext& context)
+        : backend_(*engine.backend_), previousContext_(currentContext_) {
+        backend_.setContextFunction(&LuaEngine::contextGetResult);
+        currentContext_ = &context;
+        backend_.beginRun(optionalNames);
+        for (const auto& parameter : parameters) {
+            backend_.setParameter(parameter.name, parameter.value, parameter.type, &engine.typeRegistry_);
+        }
+    }
+
+    ~Run() {
+        backend_.endRun();
+        currentContext_ = previousContext_;
+    }
+
+    Run(const Run&) = delete;
+    Run& operator=(const Run&) = delete;
+    Run(Run&&) = delete;
+    Run& operator=(Run&&) = delete;
+
+  private:
+    LuaBackend& backend_;
+    RuleContext* previousContext_;
+};
 
 void LuaEngine::registerPredicates() {
     backend_->registerPredicate("isNotNull",
@@ -685,6 +680,35 @@ void LuaEngine::registerAction(const std::string& name,
 // Parameters are extracted from expressions and passed as globals via backend
 // ============================================================================
 
+void LuaEngine::checkMembers(const std::string& source) const {
+    if (!strict_ || (declaredParameters_.empty() && typeRegistry_.allEnums().empty())) {
+        return;
+    }
+    const auto uses = detail::findMemberUses(source);
+    for (const auto& use : uses) {
+        for (const auto& [enumType, enumeration] : typeRegistry_.allEnums()) {
+            const auto& values = enumeration->values;
+            if (enumeration->name == use.object
+                && std::none_of(values.begin(), values.end(), [&](const auto& v) { return v.first == use.member; })) {
+                throw RuleCompilationException(use.object + " has no value '" + use.member + "'");
+            }
+        }
+        const auto declared = declaredParameters_.find(use.object);
+        const TypeDescriptor* type =
+            declared == declaredParameters_.end() ? nullptr : typeRegistry_.find(declared->second);
+        if (type == nullptr) {
+            continue;
+        }
+        const auto isNamed = [&](const auto& member) { return member.name == use.member; };
+        if (std::none_of(type->methods.begin(), type->methods.end(), isNamed)
+            && (use.isCall || std::none_of(type->fields.begin(), type->fields.end(), isNamed))) {
+            throw RuleCompilationException(type->name + " has no " + (use.isCall ? "method" : "field or method") + " '"
+                                           + use.member + "' (in " + use.object + (use.isCall ? ":" : ".") + use.member
+                                           + ")");
+        }
+    }
+}
+
 std::string LuaEngine::wrapExpression(const std::string& expression) {
     return expression;
 }
@@ -713,6 +737,7 @@ std::optional<int> LuaEngine::compileExpression(const std::string& expression) {
         return std::nullopt;
     }
 
+    checkMembers(expression);
     std::vector<std::string> params = extractParameterNames(expression);
 
     // Reset the Lua state before compiling if memory is already over the
@@ -744,7 +769,8 @@ std::optional<int> LuaEngine::compileExpression(const std::string& expression) {
         backend_->compileExpression(backendId, expression);
         paramNames_[ref] = params;
         compileCount_.fetch_add(1);
-        refToBackendId_[ref] = backendId;
+        chunks_[ref] = {backendId, backend_->chunkHandle(backendId),
+                        std::make_shared<const std::vector<std::string>>(detail::findNilChecks(expression))};
     } catch (const std::exception& e) {
         throw RuleCompilationException(std::string("Compilation failed: ") + e.what());
     }
@@ -762,6 +788,7 @@ std::optional<int> LuaEngine::compileAction(const std::string& action) {
                                        + " characters (was " + std::to_string(action.size()) + ")");
     }
 
+    checkMembers(action);
     std::vector<std::string> params = extractParameterNames(action);
 
     if (autoResetThresholdKB_ > 0) {
@@ -787,7 +814,8 @@ std::optional<int> LuaEngine::compileAction(const std::string& action) {
         backend_->compileAction(backendId, action);
         paramNames_[ref] = params;
         compileCount_.fetch_add(1);
-        refToBackendId_[ref] = backendId;
+        chunks_[ref] = {backendId, backend_->chunkHandle(backendId),
+                        std::make_shared<const std::vector<std::string>>(detail::findNilChecks(action))};
     } catch (const std::exception& e) {
         throw RuleCompilationException(std::string("Compilation failed: ") + e.what());
     }
@@ -800,6 +828,7 @@ std::optional<int> LuaEngine::compileCoroutine(const std::string& expression) {
         return std::nullopt;
     }
 
+    checkMembers(expression);
     std::vector<std::string> params = extractParameterNames(expression);
 
     if (autoResetThresholdKB_ > 0) {
@@ -833,27 +862,11 @@ std::optional<int> LuaEngine::compileCoroutine(const std::string& expression) {
         coroutineHandles_[ref] = handle;
         paramNames_[ref] = params;
         compileCount_.fetch_add(1);
-        refToBackendId_[ref] = backendId;
+        chunks_[ref] = {backendId, backend_->chunkHandle(backendId),
+                        std::make_shared<const std::vector<std::string>>(detail::findNilChecks(expression))};
     }
 
     return ref;
-}
-
-std::vector<std::pair<std::string, std::any>> LuaEngine::buildParamPairs(int /*ref*/,
-                                                                         const std::vector<RuleParameter>& parameters) {
-    std::vector<std::pair<std::string, std::any>> pairs;
-
-    // Always set every parameter that was actually supplied at runtime.
-    // The compiler's extracted parameter list may miss identifiers, but the
-    // caller knows what data is available. Missing (not-supplied) parameters
-    // are intentionally left unset so that externally-set globals (e.g. via
-    // setGlobal) remain visible to the expression.
-    pairs.reserve(parameters.size());
-    for (const auto& param : parameters) {
-        pairs.emplace_back(param.name, param.value);
-    }
-
-    return pairs;
 }
 
 std::any LuaEngine::luaValueToAny(const LuaValue& value) const {
@@ -883,42 +896,11 @@ bool LuaEngine::resumeCoroutine(int ref, const std::vector<RuleParameter>& param
         throw RuleExecutionException("Reference is not a coroutine");
     }
     void* handle = handleIt->second;
+    const auto optionalNames = chunks_.at(ref).optionalNames;
     lock.unlock();
 
-    setupContextTable(context);
-
-    // Set parameters as globals before resuming
-    auto pairs = buildParamPairs(ref, parameters);
-
-    // Set registered object types as globals
-    for (const auto& param : parameters) {
-        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
-            backend_->setRegisteredTypeGlobal(param.name, param.type.value(), param.value, &typeRegistry_);
-            auto pit =
-                std::remove_if(pairs.begin(), pairs.end(), [&param](const auto& p) { return p.first == param.name; });
-            pairs.erase(pit, pairs.end());
-        }
-    }
-
-    for (const auto& [name, value] : pairs) {
-        auto lv = anyToLuaValue(*backend_, value);
-        backend_->setGlobal(name, *lv);
-    }
-
-    bool finished = backend_->resumeCoroutine(handle);
-
-    // Clear parameter globals
-    for (const auto& [name, _] : pairs) {
-        backend_->setGlobal(name, *backend_->makeNil());
-    }
-    // Clear object globals
-    for (const auto& param : parameters) {
-        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
-            backend_->clearRegisteredTypeGlobal(param.name);
-        }
-    }
-
-    return finished;
+    const Run run(*this, *optionalNames, parameters, context);
+    return backend_->resumeCoroutine(handle);
 }
 
 bool LuaEngine::isCoroutine(int ref) const {
@@ -926,12 +908,41 @@ bool LuaEngine::isCoroutine(int ref) const {
     return coroutineRegistry_.contains(ref);
 }
 
-void LuaEngine::runWithCleanup(const std::vector<RuleParameter>& parameters,
-                               const std::chrono::steady_clock::time_point* deadline,
-                               std::optional<std::chrono::milliseconds> timeout, const std::function<void()>& run) {
+bool LuaEngine::runCompiled(int ref, bool isAction, const std::vector<RuleParameter>& parameters, RuleContext& context,
+                            std::optional<std::chrono::milliseconds> timeout, const std::stop_token& stopToken) {
+    std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
+
+    int handle = 0;
+    std::shared_ptr<const std::vector<std::string>> optionalNames;
+    {
+        std::shared_lock<std::shared_mutex> lock(registryMutex_);
+        const auto it = chunks_.find(ref);
+        if (it == chunks_.end()) {
+            throw RuleExecutionException(isAction ? "Invalid action reference" : "Invalid expression reference");
+        }
+        handle = it->second.handle;
+        optionalNames = it->second.optionalNames;
+    }
+
+    // Without a timeout the guard keeps the deadline that is already in effect,
+    // so that an enclosing rule keeps its timeout across nested calls.
+    const DeadlineGuard guard(&g_deadline);
+    const StopTokenGuard stopGuard(stopToken);
+    std::optional<std::chrono::steady_clock::time_point> deadline;
+    if (timeout.has_value() && timeout->count() > 0) {
+        deadline = std::chrono::steady_clock::now() + *timeout;
+        g_deadline = &*deadline;
+    }
+
+    bool result = true;
     std::exception_ptr error;
     try {
-        run();
+        const Run run(*this, *optionalNames, parameters, context);
+        if (isAction) {
+            backend_->executeAction(handle);
+        } else {
+            result = backend_->evaluate(handle);
+        }
     } catch (...) {
         error = std::current_exception();
     }
@@ -942,113 +953,28 @@ void LuaEngine::runWithCleanup(const std::vector<RuleParameter>& parameters,
         g_normalHookCount = 0;
     }
 
-    // Clear object globals, also after an error: they point at caller data.
-    for (const auto& param : parameters) {
-        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
-            backend_->clearRegisteredTypeGlobal(param.name);
-        }
-    }
-
     // The hook can only stop Lua by raising a Lua error, which arrives here as an
     // ordinary failure. Report it as what it is.
     if (g_interrupted) {
         throw RuleCancelledException("Rule execution was cancelled");
     }
-    if (deadline != nullptr && timeout.has_value() && std::chrono::steady_clock::now() > *deadline) {
+    if (deadline.has_value() && timeout.has_value() && std::chrono::steady_clock::now() > *deadline) {
         throw RuleTimeoutException("Rule execution timed out after " + std::to_string(timeout->count()) + "ms");
     }
     if (error) {
         std::rethrow_exception(error);
     }
+    return result;
 }
 
 bool LuaEngine::evaluateExpression(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
                                    std::optional<std::chrono::milliseconds> timeout, const std::stop_token& stopToken) {
-    std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
-
-    std::shared_lock<std::shared_mutex> lock(registryMutex_);
-    auto it = refToBackendId_.find(ref);
-    if (it == refToBackendId_.end()) {
-        throw RuleExecutionException("Invalid expression reference");
-    }
-    std::string backendId = it->second;
-    lock.unlock();
-
-    setupContextTable(context);
-    auto pairs = buildParamPairs(ref, parameters);
-
-    // Set registered object types as globals
-    for (const auto& param : parameters) {
-        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
-            backend_->setRegisteredTypeGlobal(param.name, param.type.value(), param.value, &typeRegistry_);
-            // Remove from pairs so backend doesn't try to convert it
-            auto pit =
-                std::remove_if(pairs.begin(), pairs.end(), [&param](const auto& p) { return p.first == param.name; });
-            pairs.erase(pit, pairs.end());
-        }
-    }
-
-    std::chrono::steady_clock::time_point deadline;
-    bool hasTimeout = timeout.has_value() && timeout->count() > 0;
-    DeadlineGuard guard(&g_deadline);
-    const StopTokenGuard stopGuard(stopToken);
-    if (hasTimeout) {
-        deadline = std::chrono::steady_clock::now() + timeout.value();
-        g_deadline = &deadline;
-    }
-    // With no timeout the guard simply restores whatever deadline was already
-    // in effect, preserving an enclosing rule.s timeout across nested calls.
-
-    // g_deadline is reset by DeadlineGuard destructor if set
-    std::unique_ptr<LuaValue> result;
-    runWithCleanup(parameters, hasTimeout ? &deadline : nullptr, timeout,
-                   [&] { result = backend_->evaluate(backendId, pairs); });
-
-    if (!result) {
-        throw RuleExecutionException("Expression evaluation returned null");
-    }
-    return result->toBool();
+    return runCompiled(ref, false, parameters, context, timeout, stopToken);
 }
 
 void LuaEngine::executeAction(int ref, const std::vector<RuleParameter>& parameters, RuleContext& context,
                               std::optional<std::chrono::milliseconds> timeout, const std::stop_token& stopToken) {
-    std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
-
-    std::shared_lock<std::shared_mutex> lock(registryMutex_);
-    auto it = refToBackendId_.find(ref);
-    if (it == refToBackendId_.end()) {
-        throw RuleExecutionException("Invalid action reference");
-    }
-    std::string backendId = it->second;
-    lock.unlock();
-
-    setupContextTable(context);
-    auto pairs = buildParamPairs(ref, parameters);
-
-    // Set registered object types as globals
-    for (const auto& param : parameters) {
-        if (param.type.has_value() && typeRegistry_.isRegistered(param.type.value())) {
-            backend_->setRegisteredTypeGlobal(param.name, param.type.value(), param.value, &typeRegistry_);
-            auto pit =
-                std::remove_if(pairs.begin(), pairs.end(), [&param](const auto& p) { return p.first == param.name; });
-            pairs.erase(pit, pairs.end());
-        }
-    }
-
-    std::chrono::steady_clock::time_point deadline;
-    bool hasTimeout = timeout.has_value() && timeout->count() > 0;
-    DeadlineGuard guard(&g_deadline);
-    const StopTokenGuard stopGuard(stopToken);
-    if (hasTimeout) {
-        deadline = std::chrono::steady_clock::now() + timeout.value();
-        g_deadline = &deadline;
-    }
-    // With no timeout the guard simply restores whatever deadline was already
-    // in effect, preserving an enclosing rule.s timeout across nested calls.
-
-    // g_deadline is reset by DeadlineGuard destructor if set
-    runWithCleanup(parameters, hasTimeout ? &deadline : nullptr, timeout,
-                   [&] { backend_->executeAction(backendId, pairs); });
+    runCompiled(ref, true, parameters, context, timeout, stopToken);
 }
 
 void LuaEngine::setGlobal(const std::string& name, const std::any& value) {
@@ -1082,10 +1008,10 @@ std::optional<std::any> LuaEngine::await(int ref, const std::vector<RuleParamete
 
 void LuaEngine::releaseRef(int ref) {
     std::lock_guard<std::shared_mutex> lock(registryMutex_);
-    auto it = refToBackendId_.find(ref);
-    if (it != refToBackendId_.end()) {
-        backend_->removeCompiled(it->second);
-        refToBackendId_.erase(it);
+    auto it = chunks_.find(ref);
+    if (it != chunks_.end()) {
+        backend_->removeCompiled(it->second.backendId);
+        chunks_.erase(it);
     }
     auto coIt = coroutineHandles_.find(ref);
     if (coIt != coroutineHandles_.end() && coIt->second) {
@@ -1136,7 +1062,7 @@ void LuaEngine::resetState() {
     if (logger_) {
         size_t memBefore = getMemoryUsageKBUnsafe();
         logger_->info("Resetting Lua state. Memory before: {} KB, compiled refs: {}, compile count: {}", memBefore,
-                      refToBackendId_.size(), compileCount_.load());
+                      chunks_.size(), compileCount_.load());
     }
 
     {
@@ -1147,7 +1073,7 @@ void LuaEngine::resetState() {
                 backend_->closeCoroutine(handle);
             }
         }
-        refToBackendId_.clear();
+        chunks_.clear();
         coroutineRegistry_.clear();
         coroutineHandles_.clear();
         paramNames_.clear();
