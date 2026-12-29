@@ -404,22 +404,6 @@ class LuaEngine {
                         std::function<void(const std::any&, const std::vector<std::any>&)> handler);
 
     // ========================================================================
-    // Callback Discovery
-    // ========================================================================
-
-    /**
-     * @brief Auto-discover callback handlers from action code
-     *
-     * Scans action code for "callbacks.XXX" patterns and registers
-     * stub handlers for any unknown callbacks. This ensures actions
-     * referencing callbacks work even if the handler wasn't explicitly
-     * registered.
-     *
-     * @param actions Vector of action code strings to scan
-     */
-    void discoverCallbacks(const std::vector<std::string>& actions);
-
-    // ========================================================================
     // Globals
     // ========================================================================
 

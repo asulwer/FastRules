@@ -9,7 +9,7 @@
  * - Timeout handling via Lua hooks
  * - Type marshaling and binding
  * - Global variable management
- * - Action callback discovery and registration
+ * - Action callback registration
  *
  * Timeout Implementation:
  * - Uses thread_local deadline pointer
@@ -1202,34 +1202,6 @@ void LuaEngine::releaseRef(int ref) {
     }
     coroutineRegistry_.erase(ref);
     paramNames_.erase(ref);
-}
-
-void LuaEngine::discoverCallbacks(const std::vector<std::string>& actions) {
-    for (const auto& action : actions) {
-        if (action.empty())
-            continue;
-
-        size_t pos = 0;
-        while ((pos = action.find("callbacks.", pos)) != std::string::npos) {
-            pos += 10;
-
-            size_t end = action.find('(', pos);
-            if (end != std::string::npos) {
-                std::string name = action.substr(pos, end - pos);
-
-                while (!name.empty() && std::isspace(name.back()))
-                    name.pop_back();
-                while (!name.empty() && std::isspace(name.front()))
-                    name.erase(name.begin());
-
-                if (!name.empty() && !actionCallbacks_.hasHandler(name)) {
-                    actionCallbacks_.registerStub(name);
-                }
-            }
-        }
-    }
-
-    bindActionsToState();
 }
 
 // ============================================================================
