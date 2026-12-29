@@ -172,7 +172,7 @@ void callback(const std::any& target, const std::vector<std::any>& args);
 |---|---|---|
 | **What** | C++ struct fields/methods | Standalone C++ functions |
 | **Lua syntax** | `customer:method()` or `customer.field` | `functionName(...)` |
-| **Can mutate** | Yes — direct field/method access | Yes — via arguments |
+| **Can change the object** | Yes — direct field/method access | No — objects arrive empty, numbers and text as copies |
 | **Can return values** | Yes — method return values work | No — use TypeRegistry methods instead |
 | **Best for** | Domain objects (Customer, Order, etc.) | Cross-cutting concerns (logging, email, etc.) |
 | **Lifespan** | Tied to LuaEngine (re-bind on reset) | Tied to LuaEngine (re-bind on reset) |

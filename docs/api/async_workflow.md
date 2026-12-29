@@ -11,35 +11,58 @@ nav_order: 7
 #include <fastrules/async_workflow.hpp>
 ```
 
-Parallel and streaming execution variants of `Workflow`.
+An `AsyncWorkflow` owns a `Workflow` and runs its rules on a thread pool of a fixed size. See
+[Parallel Execution](../parallel-execution.md) for when to use it. To get a `std::future`, or
+results one by one, use `executeAsync` or `executeStreaming` of [Workflow](workflow.md).
 
-## executeStreaming
-
-Process results as they arrive:
+## Constructor
 
 ```cpp
-for (const auto& r : workflow.executeStreaming(engine, params)) {
-    std::cout << r.ruleId << ": " << (r.isSuccess() ? "PASS" : "FAIL") << "\n";
-}
+AsyncWorkflow(Workflow&& workflow, size_t threadCount = std::thread::hardware_concurrency());
 ```
+
+Takes over the workflow. `workflow()` returns it.
+
+## compile
+
+```cpp
+void compile(LuaEngine& engine);
+```
+
+Compiles the workflow and makes an engine clone for each thread, at least two. Call it before
+several threads use the `AsyncWorkflow`.
 
 ## executeParallelAsync
 
-Execute rules in parallel, get all results via future:
-
 ```cpp
-auto future = workflow.executeParallelAsync(engine, params, 4);  // max 4 concurrent
-auto results = future.get();
+std::vector<AsyncRuleResult> executeParallelAsync(
+    LuaEngine& engine,
+    const std::vector<RuleParameter>& parameters,
+    const std::stop_token& stopToken = {});
 ```
 
-## AsyncRegistry
+Runs independent rules at the same time and waits until all rules are done.
 
-Register workflows for async dispatch:
+**Returns:** One `AsyncRuleResult` per active rule, with the `RuleResult` in `result`.
 
 ```cpp
-AsyncRegistry registry;
-registry.registerWorkflow("validation", std::move(workflow));
+AsyncWorkflow async(std::move(workflow), 4);  // 4 threads
+async.compile(engine);
 
-auto future = registry.executeAsync("validation", engine, params);
-auto results = future.get();
+for (const auto& r : async.executeParallelAsync(engine, params)) {
+    std::cout << r.result.ruleId << ": " << (r.isSuccess() ? "PASS" : "FAIL") << "\n";
+}
 ```
+
+## coExecuteWorkflow
+
+```cpp
+AsyncWorkflowTask coExecuteWorkflow(
+    Workflow workflow,
+    LuaEngine& engine,
+    const std::vector<RuleParameter>& parameters,
+    size_t threadCount);
+```
+
+Runs a workflow in the same way. The rules are done when it returns; `get()` of the task
+returns the results.
