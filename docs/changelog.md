@@ -16,6 +16,12 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.29] - 2026-12-29
+
+`AsyncWorkflow` runs small rules about 25 times and slow rules about 4 times as fast, on
+Windows. Workflows make engine clones only when they need them, so programs that only call
+`execute` load faster and use far less memory.
+
 ## [2026.12.28-3] - 2026-12-28
 
 Rules run about 1.3 to 2 times as fast, and `RuleResult::duration()` gives the time a rule
