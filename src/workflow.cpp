@@ -313,13 +313,6 @@ void Workflow::compile(LuaEngine& engine) {
     engine.bindTypesToState();
     engine.bindActionsToState();
 
-    // Auto-discover callbacks from actions before compiling
-    // This ensures any callbacks referenced in JSON actions get stub registrations
-    auto actions = getAllActions();
-    if (!actions.empty()) {
-        engine.discoverCallbacks(actions);
-    }
-
     // Compile each rule in the main engine
     for (auto& rule : rules) {
         rule->compile(engine);
@@ -362,12 +355,6 @@ void Workflow::compileParallel(LuaEngine& engine, size_t numThreads) {
     // Ensure the engine has types and actions bound before compiling
     engine.bindTypesToState();
     engine.bindActionsToState();
-
-    // Auto-discover callbacks from actions before compiling
-    auto actions = getAllActions();
-    if (!actions.empty()) {
-        engine.discoverCallbacks(actions);
-    }
 
     // Build dependency levels for parallel compilation
     // Rules at the same level can be compiled concurrently
@@ -1233,23 +1220,6 @@ void Workflow::checkCircularDependencies() const {
     // Ordering the rules fails exactly when there is a cycle, including one
     // that runs through child rules.
     (void)buildDependencyLevels();
-}
-
-std::vector<std::string> Workflow::getAllActions() const {
-    std::vector<std::string> actions;
-    collectActions(rules, actions);
-    return actions;
-}
-
-void Workflow::collectActions(const std::vector<std::shared_ptr<Rule>>& ruleList, std::vector<std::string>& out) const {
-    for (const auto& rule : ruleList) {
-        if (!rule->action.empty()) {
-            out.push_back(rule->action);
-        }
-        if (!rule->childRules.empty()) {
-            collectActions(rule->childRules, out);
-        }
-    }
 }
 
 // ============================================================================

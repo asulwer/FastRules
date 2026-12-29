@@ -17,9 +17,8 @@
  * - Registration: NOT thread-safe (do at startup)
  * - Invocation: Thread-safe (read-only after registration)
  *
- * Discovery:
- * The discoverCallbacks feature scans action code for "callbacks.X"
- * patterns and registers stub handlers for unknown callbacks.
+ * Unknown names:
+ * An action that calls a name that is not registered fails with an error.
  *
  * Example:
  * @code
@@ -118,7 +117,7 @@ class FASTRULES_API ActionCallbacks {
      * @brief Register a stub handler
      *
      * Creates a no-op handler for the given name.
-     * Used by discoverCallbacks for unknown callbacks.
+     * For a name that should be callable but do nothing.
      *
      * @param name The callback name
      */

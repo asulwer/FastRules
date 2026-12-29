@@ -40,6 +40,8 @@ Rules call it by its name, like any Lua function:
 sendEmail("alice@example.com", "Welcome")
 ```
 
+Calling a name that is not registered fails the rule with an error.
+
 ## Direct Access (Advanced)
 
 ```cpp
@@ -53,16 +55,13 @@ callbacks.registerHandler("log", [](const std::any&, const std::vector<std::any>
 
 // Check if registered
 if (callbacks.hasHandler("log")) {
-    callbacks.execute("log", {}, {std::any(std::string("hello"))});
+    callbacks.getHandler("log")({}, {std::any(std::string("hello"))});
 }
 
 // Iterate handlers (used by backends)
-callbacks.forEachHandler([](const std::string& name, const Handler& handler) {
+callbacks.forEachHandler([](const std::string& name, const ActionCallbacks::Handler& handler) {
     std::cout << "Handler: " << name << "\n";
 });
-
-// Clear all
-callbacks.clear();
 ```
 
 ## Methods
@@ -71,8 +70,6 @@ callbacks.clear();
 |---|---|
 | `registerHandler(name, handler)` | Add a callback |
 | `hasHandler(name)` | Check if registered |
-| `execute(name, target, args)` | Execute a callback |
+| `getHandler(name)` | Get a callback; throws `std::runtime_error` if there is none |
 | `forEachHandler(fn)` | Iterate all handlers |
-| `getHandlerNames()` | List all handler names |
-| `clear()` | Remove all handlers |
-| `registerStub(name)` | Add no-op stub (prevents Lua errors) |
+| `registerStub(name)` | Add a callback that does nothing |

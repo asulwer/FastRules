@@ -362,3 +362,50 @@ TEST_CASE("A result tells a condition that does not hold from an error") {
         CHECK(result.childResults.at(0).conditionNotMet);
     }
 }
+
+TEST_CASE("An action that calls a function that is not registered fails") {
+    LuaEngine engine;
+    int calls = 0;
+    engine.registerAction("known", [&calls](const std::any&, const std::vector<std::any>&) { ++calls; });
+
+    // In one workflow: a rule that writes "callbacks.missing(" must not make the
+    // plain call in another rule succeed without doing anything.
+    const auto makeWorkflow = [] {
+        Workflow workflow;
+        const std::vector<std::string> actions{"known()", "callbacks.known()", "callbacks.missing()", "missing()"};
+        for (const auto& action : actions) {
+            const int id = static_cast<int>(workflow.rules.size()) + 1;
+            workflow.rules.push_back(Rule::Builder(id).withExpression("true").withAction(action).build());
+        }
+        // Enough rules for compileParallel() to use several threads
+        while (workflow.rules.size() < 12) {
+            const int id = static_cast<int>(workflow.rules.size()) + 1;
+            workflow.rules.push_back(Rule::Builder(id).withExpression("true").build());
+        }
+        return workflow;
+    };
+    const auto check = [&](Workflow& workflow) {
+        calls = 0;
+        const auto results = workflow.execute(engine, {});
+        REQUIRE(results.size() == 12);
+        CHECK(results[0].isSuccess());
+        CHECK(calls == 1);
+        for (std::size_t i = 1; i < 4; ++i) {
+            CAPTURE(i);
+            CHECK_FALSE(results[i].isSuccess());
+            REQUIRE(results[i].exception.has_value());
+            const std::string message = results[i].exception->what();
+            CHECK(message.find(i == 3 ? "unknown name 'missing'" : "unknown name 'callbacks'") != std::string::npos);
+        }
+    };
+
+    auto workflow = makeWorkflow();
+    SUBCASE("compile") {
+        workflow.compile(engine);
+        check(workflow);
+    }
+    SUBCASE("compileParallel") {
+        workflow.compileParallel(engine, 4);
+        check(workflow);
+    }
+}

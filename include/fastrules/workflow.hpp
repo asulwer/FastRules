@@ -174,9 +174,8 @@ class Workflow {
      * Steps:
      * 1. Validate the workflow (if not already validated)
      * 2. Bind types and actions to the Lua engine
-     * 3. Auto-discover callbacks from actions
-     * 4. Compile each rule into the engine
-     * 5. Remember the types and actions of the engine
+     * 3. Compile each rule into the engine
+     * 4. Remember the types and actions of the engine
      *
      * No engine clones are made here. executePooled(), executeParallel() and
      * executeAsync() make them when they first need them, with the types and
@@ -652,23 +651,6 @@ class Workflow {
      * @throws RuleValidationException if a cycle is found
      */
     void checkCircularDependencies() const;
-
-    /**
-     * @brief Collect all action strings from rules
-     *
-     * Used for auto-discovery of callback handlers.
-     * Recursively searches child rules.
-     *
-     * @return Vector of all action strings
-     */
-    [[nodiscard]] std::vector<std::string> getAllActions() const;
-
-    /**
-     * @brief Recursive helper for collecting actions
-     * @param ruleList Rules to search
-     * @param out Output vector
-     */
-    void collectActions(const std::vector<std::shared_ptr<Rule>>& ruleList, std::vector<std::string>& out) const;
 };
 
 } // namespace fastrules

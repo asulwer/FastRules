@@ -16,6 +16,11 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.29-1] - 2026-12-29
+
+An action that calls a function that is not registered always fails with an error. Code that
+calls `LuaEngine::discoverCallbacks` must drop that call: the function is gone.
+
 ## [2026.12.29] - 2026-12-29
 
 `AsyncWorkflow` runs small rules about 25 times and slow rules about 4 times as fast, on
