@@ -234,7 +234,7 @@ class Rule {
      * - "age >= 18" - simple comparison
      * - "isNotNull(customer) and customer.age >= 18" - null check with field access
      * - "inRange(score, 0, 100)" - using built-in predicates
-     * - "context.getResult('previous_rule').success" - accessing previous results
+     * - "context.getResult('previous_rule').success" - accessing previous results, by name or id
      */
     std::string expression;
 
@@ -323,8 +323,14 @@ class Rule {
      * of the same name wins. If that dependency fails, the child is skipped
      * and its parent fails. The parent runs after every top-level rule that
      * its children depend on.
+     *
+     * To refer to the rule by id, set dependsOnRuleId instead. A rule with both
+     * is not valid.
      */
     std::optional<std::string> dependsOnRuleName;
+
+    /// @brief Id of the rule that must succeed before this rule executes; see dependsOnRuleName
+    std::optional<Id> dependsOnRuleId;
 
     /// @brief Rules that depend on this rule
     std::vector<std::shared_ptr<Rule>> dependentRules;
@@ -517,7 +523,7 @@ class Rule {
     /**
      * @brief Check if this rule has a circular dependency
      *
-     * Walks the dependency chain starting from this rule's dependsOnRuleName
+     * Walks the dependency chain starting from this rule's dependency
      * and checks if it eventually leads back to this rule.
      *
      * @param allRules All rules in the workflow for name-to-ID lookup
@@ -529,7 +535,7 @@ class Rule {
      * @brief Get the chain of dependencies for this rule
      *
      * Returns a list of rule IDs representing the dependency chain,
-     * starting with this rule and following dependsOnRuleName links.
+     * starting with this rule and following the dependencies.
      *
      * @param allRules All rules in the workflow
      * @return Vector of rule IDs in dependency order
@@ -656,6 +662,9 @@ class Rule {
         /// @brief Set the dependency rule name
         Builder& dependsOn(std::string ruleName);
 
+        /// @brief Set the dependency by rule ID
+        Builder& dependsOn(Id ruleId);
+
         /// @brief Set the dependency rule name and dependent rules (by reference)
         Builder& dependsOn(std::string ruleName, const std::vector<std::reference_wrapper<const Rule>>& candidates);
 
@@ -745,21 +754,23 @@ class Rule {
      * generation: LuaEngine::resetState() bumps that counter, which
      * invalidates the record and forces a recompile.
      */
-    struct EngineCompilation {
-        std::optional<int> expressionRef; ///< Ref for `expression`, if any
-        std::optional<int> actionRef;     ///< Ref for `action`, if any
-        int generation = 0;               ///< Engine state generation when compiled
-        std::size_t sourceHash = 0;       ///< Fingerprint of expression + action
+    struct CompiledRefs {
+        std::optional<int> expression; ///< Ref for `expression`, if any
+        std::optional<int> action;     ///< Ref for `action`, if any
     };
 
-    /**
-     * @brief Fingerprint of this rule's Lua source (expression + action)
-     *
-     * `expression` and `action` are public and may be reassigned after a
-     * compile. Recording the fingerprint lets compile() detect that and
-     * recompile, instead of silently continuing to evaluate the old chunk.
-     */
-    [[nodiscard]] std::size_t sourceFingerprint() const;
+    /// The Lua code that was compiled. `expression` and `action` are public and may
+    /// be reassigned afterwards; comparing them with this detects that.
+    struct Source {
+        std::string expression;
+        std::string action;
+    };
+
+    struct EngineCompilation {
+        CompiledRefs refs;
+        int generation = 0;                   ///< Engine state generation when compiled
+        std::shared_ptr<const Source> source; ///< Shared by all engines
+    };
 
     /// Per-engine compiled references, keyed by LuaEngine::instanceId().
     std::unordered_map<std::uint64_t, EngineCompilation> engineCompilations_;
@@ -771,37 +782,24 @@ class Rule {
     mutable std::mutex compileMutex_;
 
     /**
-     * @brief Look up the current compilation record for an engine
+     * @brief Look up the compiled references for an engine
      * @param engine The LuaEngine
-     * @return The record, or nullopt if absent or from a stale generation
+     * @return The references, or nullopt if absent, from a stale generation or
+     *         compiled from other source
      */
-    [[nodiscard]] std::optional<EngineCompilation> lookupCompilation(const LuaEngine& engine) const;
+    [[nodiscard]] std::optional<CompiledRefs> lookupCompilation(const LuaEngine& engine) const;
 
     /**
-     * @brief Compile this rule into @p engine unless already compiled there
+     * @brief Get the compiled references for an engine, compiling if needed
      *
-     * Idempotent and thread-safe. Called lazily by execute() so that a rule
-     * run against an engine it was never compiled for produces correct
-     * results instead of reusing another engine's references.
+     * Idempotent and thread-safe. Called by execute() so that a rule run against
+     * an engine it was never compiled for produces correct results instead of
+     * reusing another engine's references.
      *
      * @param engine The LuaEngine
      * @throws RuleCompilationException if compilation fails
      */
-    void ensureCompiledFor(LuaEngine& engine);
-
-    /**
-     * @brief Get the compiled expression reference for an engine
-     * @param engine The LuaEngine
-     * @return The reference ID, or -1 if this rule has no expression
-     */
-    int getExpressionRef(LuaEngine& engine);
-
-    /**
-     * @brief Get the compiled action reference for an engine
-     * @param engine The LuaEngine
-     * @return The reference ID, or -1 if this rule has no action
-     */
-    int getActionRef(LuaEngine& engine);
+    CompiledRefs ensureCompiledFor(LuaEngine& engine);
 
     // ========================================================================
     // Execution Helpers
@@ -819,31 +817,12 @@ class Rule {
                                               const std::stop_token& stopToken);
 
     /**
-     * @brief Evaluate the compiled expression
-     * @param engine The LuaEngine
-     * @param context The execution context
-     * @param parameters The parameters
-     * @return true if expression evaluates to truthy, false otherwise
-     */
-    bool evaluateExpression(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-                            const std::stop_token& stopToken);
-
-    /**
-     * @brief Execute the compiled action
-     * @param engine The LuaEngine
-     * @param context The execution context
-     * @param parameters The parameters
-     */
-    void executeAction(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-                       const std::stop_token& stopToken);
-
-    /**
      * @brief Set failure status on a RuleResult
      * @param result The result to modify
      * @param message The error message
      * @param wasCached Whether this was a cached result
      */
-    static void setFailure(RuleResult& result, const std::string& message, bool wasCached = false) noexcept;
+    static void setFailure(RuleResult& result, std::string message, bool wasCached = false) noexcept;
 };
 
 // Inline implementations for Rule::Builder
@@ -893,12 +872,19 @@ inline Rule::Builder& Rule::Builder::withTimeout(std::chrono::milliseconds to) {
 
 inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName) {
     rule_->dependsOnRuleName = std::move(ruleName);
+    rule_->dependsOnRuleId.reset();
+    return *this;
+}
+
+inline Rule::Builder& Rule::Builder::dependsOn(Id ruleId) {
+    rule_->dependsOnRuleId = ruleId;
+    rule_->dependsOnRuleName.reset();
     return *this;
 }
 
 inline Rule::Builder& Rule::Builder::dependsOn(std::string ruleName,
                                                const std::vector<std::reference_wrapper<const Rule>>& candidates) {
-    rule_->dependsOnRuleName = std::move(ruleName);
+    dependsOn(std::move(ruleName));
 
     // Validate for circular dependency
     if (rule_->dependsOnRuleName.has_value()) {

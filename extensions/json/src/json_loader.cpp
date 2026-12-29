@@ -157,9 +157,10 @@ std::shared_ptr<Rule> readRuleAtDepth(const nlohmann::json& json, ext::detail::J
     }
     const bool isLoader = format == ext::detail::JsonRuleFormat::Loader;
     const char* dependsOn = isLoader ? "dependsOnRuleName" : "dependsOn";
+    const char* dependsOnId = isLoader ? "dependsOnRuleId" : "dependsOnId";
     const FieldReader fields(json, "Rule",
                              {"id", "name", "description", "isActive", "priority", "expression", "action", "timeout",
-                              "cacheDuration", "childRules", dependsOn});
+                              "cacheDuration", "childRules", dependsOn, dependsOnId});
 
     auto rule = std::make_shared<Rule>();
     if (const auto id = fields.readId()) {
@@ -177,6 +178,9 @@ std::shared_ptr<Rule> readRuleAtDepth(const nlohmann::json& json, ext::detail::J
     fields.read("cacheDuration", rule->cacheDuration);
     if (fields.find(dependsOn) != nullptr) {
         fields.read(dependsOn, rule->dependsOnRuleName.emplace());
+    }
+    if (fields.find(dependsOnId) != nullptr) {
+        fields.read(dependsOnId, rule->dependsOnRuleId.emplace());
     }
     if (const auto* children = fields.findArray("childRules")) {
         for (const auto& child : *children) {
@@ -207,7 +211,7 @@ nlohmann::json JsonLoader::serializeRuleAtDepth(const Rule& rule, int depth) {
     }
     nlohmann::json j;
     j["id"] = rule.id;
-    j["name"] = rule.name; // dependencies refer to rules by name
+    j["name"] = rule.name; // dependencies can refer to rules by name
     j["description"] = rule.description;
     j["isActive"] = rule.isActive;
     j["priority"] = rule.priority;
@@ -218,6 +222,9 @@ nlohmann::json JsonLoader::serializeRuleAtDepth(const Rule& rule, int depth) {
         j["dependsOnRuleName"] = rule.dependsOnRuleName.value();
     } else {
         j["dependsOnRuleName"] = nullptr;
+    }
+    if (rule.dependsOnRuleId.has_value()) {
+        j["dependsOnRuleId"] = rule.dependsOnRuleId.value();
     }
 
     if (rule.timeout.has_value()) {

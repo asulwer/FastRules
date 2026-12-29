@@ -271,6 +271,10 @@ class Workflow {
     RuleResult executeRule(LuaEngine& engine, int ruleId, const std::vector<RuleParameter>& parameters,
                            const std::stop_token& stopToken = {});
 
+    /// @brief Execute one rule by name; otherwise the same as executeRule() with an id
+    RuleResult executeRule(LuaEngine& engine, const std::string& ruleName, const std::vector<RuleParameter>& parameters,
+                           const std::stop_token& stopToken = {});
+
     // ========================================================================
     // Execution - Parallel
     // ========================================================================
@@ -594,6 +598,7 @@ class Workflow {
     // Internal Methods
     // ========================================================================
 
+    struct RuleLocation;
     struct ExecutionPlan;
     struct PlanCache;
     static std::shared_ptr<PlanCache> makePlanCache();
@@ -601,6 +606,10 @@ class Workflow {
     /// The order and index of the rules. Reused until a rule is added, removed or
     /// changed in a way that matters.
     [[nodiscard]] std::shared_ptr<const ExecutionPlan> currentPlan() const;
+
+    /// Execute one rule. @p wanted describes it for the error if @p location is null or ambiguous.
+    RuleResult executeLocated(LuaEngine& engine, const RuleLocation* location, const std::string& wanted,
+                              const std::vector<RuleParameter>& parameters, const std::stop_token& stopToken);
     [[nodiscard]] std::vector<std::vector<std::shared_ptr<Rule>>> computeDependencyLevels() const;
 
     std::shared_ptr<PlanCache> planCache_ = makePlanCache();

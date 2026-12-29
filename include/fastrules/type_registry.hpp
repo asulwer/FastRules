@@ -49,20 +49,47 @@
 #pragma once
 
 #include <any>
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <typeindex>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 // Lua C API is required for method invoker generation
 #include <lua.hpp>
 
 namespace fastrules {
+
+/**
+ * @brief Description of an enum that rules can use by the names of its values
+ */
+struct EnumDescriptor {
+    std::string name;                                        ///< Enum name in Lua
+    std::vector<std::pair<std::string, lua_Integer>> values; ///< Names and numbers
+
+    /// The number of a parameter of the enum type; empty if it has another type
+    std::optional<lua_Integer> (*toInteger)(const std::any&) = nullptr;
+
+    /// @brief Whether a number is one of the values
+    [[nodiscard]] bool contains(lua_Integer number) const {
+        for (const auto& [valueName, value] : values) {
+            if (value == number) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
 
 /**
  * @brief Description of a type field
@@ -75,7 +102,23 @@ namespace fastrules {
 struct TypeField {
     std::string name;    ///< Field name in Lua
     size_t offset = 0;   ///< Byte offset from object start
-    std::string luaType; ///< Lua type: "int", "double", "bool", "string"
+    std::string luaType; ///< Lua type: "int", "double", "bool", "string", or "enum"
+
+    /// Push the field at an address onto the Lua stack.
+    void (*push)(lua_State*, const void*) = nullptr;
+    /// Whether the Lua value at an index can be stored in the field without losing anything.
+    bool (*accepts)(lua_State*, int) = nullptr;
+    /// Store the Lua value at an index, converting it if needed.
+    void (*store)(lua_State*, int, void*) = nullptr;
+
+    std::shared_ptr<const EnumDescriptor> enumeration; ///< Set if the field is an enum
+};
+
+/// @brief What a method expects for one argument
+struct TypeArgument {
+    const char* luaType;              ///< As in TypeField
+    bool (*accepts)(lua_State*, int); ///< As in TypeField
+    std::shared_ptr<const EnumDescriptor> enumeration;
 };
 
 /**
@@ -93,7 +136,99 @@ struct TypeMethod {
      * Signature: invoker(objectPtr, luaState) -> numberOfReturns
      */
     std::function<int(void*, lua_State*)> invoker;
+
+    std::vector<TypeArgument> arguments; ///< Used to check a call before making it
 };
+
+namespace detail {
+
+/// The type whose conversion an enum or another type T uses.
+template<typename T, bool = std::is_enum_v<T>>
+struct ConvertedType {
+    using type = T;
+};
+template<typename T>
+struct ConvertedType<T, true> {
+    using type = std::underlying_type_t<T>;
+};
+
+/// How values of the C++ type T are exchanged with Lua. An enum is a number there.
+template<typename T>
+struct LuaConversion {
+    static constexpr bool isEnum = std::is_enum_v<T>;
+    static constexpr bool isBool = std::is_same_v<T, bool>;
+    static constexpr bool isInteger = (std::is_integral_v<T> || isEnum) && !isBool;
+    static constexpr bool isNumber = std::is_same_v<T, double> || std::is_same_v<T, float>;
+    static constexpr bool isText = std::is_same_v<T, std::string>;
+    static constexpr bool supported = isBool || isInteger || isNumber || isText;
+    static constexpr const char* luaType = isEnum      ? "enum"
+                                           : isBool    ? "bool"
+                                           : isInteger ? "int"
+                                           : isNumber  ? "double"
+                                           : isText    ? "string"
+                                                       : "unknown";
+
+    static void push(lua_State* L, const T& value) {
+        if constexpr (isBool) {
+            lua_pushboolean(L, value ? 1 : 0);
+        } else if constexpr (isInteger) {
+            lua_pushinteger(L, static_cast<lua_Integer>(value));
+        } else if constexpr (isNumber) {
+            lua_pushnumber(L, static_cast<lua_Number>(value));
+        } else if constexpr (isText) {
+            lua_pushlstring(L, value.data(), value.size());
+        }
+    }
+
+    static bool accepts(lua_State* L, int index) {
+        if constexpr (isBool) {
+            return lua_type(L, index) == LUA_TBOOLEAN;
+        } else if constexpr (isInteger) {
+            // Lua would also convert text here, so check the type first. A float
+            // without a fraction, such as 4.0, is a whole number.
+            int isWhole = 0;
+            const lua_Integer value = lua_type(L, index) == LUA_TNUMBER ? lua_tointegerx(L, index, &isWhole) : 0;
+            if (isWhole == 0) {
+                return false;
+            }
+            using Number = typename ConvertedType<T>::type;
+            if constexpr (std::is_same_v<Number, bool>) {
+                return value == 0 || value == 1;
+            }
+            if constexpr (std::is_unsigned_v<Number>) {
+                if (value < 0) {
+                    return false;
+                }
+            }
+            if constexpr (sizeof(Number) < sizeof(lua_Integer)) {
+                return value >= static_cast<lua_Integer>(std::numeric_limits<Number>::min())
+                       && value <= static_cast<lua_Integer>(std::numeric_limits<Number>::max());
+            } else {
+                return true;
+            }
+        } else if constexpr (isNumber) {
+            return lua_type(L, index) == LUA_TNUMBER;
+        } else {
+            return isText && lua_type(L, index) == LUA_TSTRING;
+        }
+    }
+
+    static auto read(lua_State* L, int index) {
+        if constexpr (isBool) {
+            return lua_toboolean(L, index) != 0;
+        } else if constexpr (isInteger) {
+            return static_cast<T>(lua_tointeger(L, index));
+        } else if constexpr (isNumber) {
+            return static_cast<T>(lua_tonumber(L, index));
+        } else {
+            size_t length = 0;
+            const char* text = lua_tolstring(L, index, &length);
+            return text != nullptr ? std::string(text, length) : std::string();
+        }
+    }
+};
+
+} // namespace detail
 
 /**
  * @brief Complete type descriptor
@@ -116,6 +251,8 @@ struct TypeDescriptor {
      * The implementation must know the concrete type.
      */
     std::function<void*(const std::any&)> extractPointer;
+
+    const std::type_info* pointerType = nullptr; ///< What a parameter holds: a pointer to the type
 };
 
 /**
@@ -183,6 +320,33 @@ class TypeRegistry {
     void registerType(const std::string& name, Registrar registrar);
 
     /**
+     * @brief Register an enum, so that fields and method arguments can have its type
+     *
+     * Register it before the types that use it.
+     *
+     * @param name The Lua name; rules use the values as `Name.Value`
+     * @param values The values that rules can use and set
+     *
+     * Example:
+     * @code
+     * registry.registerEnum<Level>("Level", {{"Low", Level::Low}, {"High", Level::High}});
+     * @endcode
+     */
+    template<typename E>
+    void registerEnum(const std::string& name, const std::vector<std::pair<std::string, E>>& values);
+
+    /// @brief Get the description of an enum, or null if it is not registered
+    [[nodiscard]] std::shared_ptr<const EnumDescriptor> findEnum(const std::type_index& type) const {
+        const auto it = enums_.find(type);
+        return it == enums_.end() ? nullptr : it->second;
+    }
+
+    /// @brief Get all registered enums
+    [[nodiscard]] const std::unordered_map<std::type_index, std::shared_ptr<const EnumDescriptor>>& allEnums() const {
+        return enums_;
+    }
+
+    /**
      * @brief Check if a type is registered
      *
      * @param type The std::type_index to check
@@ -197,6 +361,17 @@ class TypeRegistry {
      * @return The TypeDescriptor, or nullopt if not found
      */
     [[nodiscard]] std::optional<TypeDescriptor> getDescriptor(const std::type_index& type) const;
+
+    /// @brief Like getDescriptor(), without copying. Null if not found; valid until the next registerType().
+    [[nodiscard]] const TypeDescriptor* find(const std::type_index& type) const {
+        const auto it = types_.find(type);
+        return it == types_.end() ? nullptr : &it->second;
+    }
+
+    /// @brief Changes with every registerType() and registerEnum(), and is the same only for equal registries
+    [[nodiscard]] std::uint64_t revision() const noexcept {
+        return revision_;
+    }
 
     /**
      * @brief Get all registered types
@@ -221,17 +396,19 @@ class TypeRegistry {
         /**
          * @brief Construct with descriptor reference
          *
+         * @param registry Has the enums that fields can use
          * @param desc The TypeDescriptor to populate
          */
-        explicit TypeRegistrar(TypeDescriptor& desc) : desc_(desc) {}
+        TypeRegistrar(const TypeRegistry& registry, TypeDescriptor& desc) : registry_(registry), desc_(desc) {}
 
         /**
          * @brief Bind a field
          *
          * @tparam FieldType The field type
          * @param name Lua field name
-         * @param ptr Member pointer to field
+         * @param ptr Member pointer to field: a number, bool, std::string or registered enum
          * @return Reference for chaining
+         * @throws std::invalid_argument if the field is an enum that is not registered
          *
          * Example:
          * @code
@@ -245,7 +422,18 @@ class TypeRegistry {
             // Common offset-from-member-pointer idiom. Cast through uintptr_t
             // to avoid compiler warnings about dereferencing null.
             field.offset = static_cast<size_t>(reinterpret_cast<uintptr_t>(&((reinterpret_cast<T*>(0)->*ptr))));
-            field.luaType = getLuaType<FieldType>();
+            using Conversion = detail::LuaConversion<FieldType>;
+            field.luaType = Conversion::luaType;
+            static_assert(Conversion::supported,
+                          "Rules cannot use a field of this type: bind numbers, bool, std::string or enums");
+            field.push = [](lua_State* L, const void* source) {
+                Conversion::push(L, *static_cast<const FieldType*>(source));
+            };
+            field.accepts = &Conversion::accepts;
+            field.store = [](lua_State* L, int index, void* target) {
+                *static_cast<FieldType*>(target) = Conversion::read(L, index);
+            };
+            field.enumeration = enumOf<FieldType>(name);
             desc_.fields.push_back(std::move(field));
             return *this;
         }
@@ -277,31 +465,22 @@ class TypeRegistry {
         }
 
       private:
+        const TypeRegistry& registry_;
         TypeDescriptor& desc_; ///< The descriptor being populated
 
-        /**
-         * @brief Get Lua type string for C++ type
-         *
-         * @tparam FieldType The C++ type
-         * @return Lua type string
-         */
-        template<typename FieldType>
-        std::string getLuaType() {
-            std::string result = "unknown";
-            if constexpr (std::is_same_v<FieldType, bool>) {
-                result = "bool";
-            } else if constexpr (std::is_same_v<FieldType, int> || std::is_same_v<FieldType, unsigned int>
-                                 || std::is_same_v<FieldType, long> || std::is_same_v<FieldType, unsigned long>
-                                 || std::is_same_v<FieldType, short> || std::is_same_v<FieldType, unsigned short>
-                                 || std::is_same_v<FieldType, long long>
-                                 || std::is_same_v<FieldType, unsigned long long> || std::is_same_v<FieldType, char>) {
-                result = "int";
-            } else if constexpr (std::is_same_v<FieldType, double> || std::is_same_v<FieldType, float>) {
-                result = "double";
-            } else if constexpr (std::is_same_v<FieldType, std::string>) {
-                result = "string";
+        /// The description of an enum type, null for other types.
+        template<typename Value>
+        std::shared_ptr<const EnumDescriptor> enumOf(const std::string& member) const {
+            if constexpr (std::is_enum_v<Value>) {
+                auto enumeration = registry_.findEnum(typeid(Value));
+                if (!enumeration) {
+                    throw std::invalid_argument(desc_.name + "." + member
+                                                + " is an enum that is not registered; call registerEnum() first");
+                }
+                return enumeration;
+            } else {
+                return nullptr;
             }
-            return result;
         }
 
         template<typename ReturnType, typename... Args>
@@ -309,6 +488,8 @@ class TypeRegistry {
             TypeMethod m;
             m.name = name;
             m.invoker = buildInvoker(ptr);
+            m.arguments = {TypeArgument{detail::LuaConversion<Args>::luaType, &detail::LuaConversion<Args>::accepts,
+                                        enumOf<Args>(name)}...};
             desc_.methods.push_back(std::move(m));
         }
 
@@ -317,31 +498,21 @@ class TypeRegistry {
             TypeMethod m;
             m.name = name;
             m.invoker = buildInvoker(ptr);
+            m.arguments = {TypeArgument{detail::LuaConversion<Args>::luaType, &detail::LuaConversion<Args>::accepts,
+                                        enumOf<Args>(name)}...};
             desc_.methods.push_back(std::move(m));
         }
 
         // Helpers to read Lua arguments into a tuple
         template<typename Arg>
         static Arg readArg(lua_State* L, int index) {
-            if constexpr (std::is_same_v<Arg, int>) {
-                return static_cast<int>(lua_tointeger(L, index));
-            } else if constexpr (std::is_same_v<Arg, double>) {
-                return lua_tonumber(L, index);
-            } else if constexpr (std::is_same_v<Arg, float>) {
-                return static_cast<float>(lua_tonumber(L, index));
-            } else if constexpr (std::is_same_v<Arg, bool>) {
-                return lua_toboolean(L, index) != 0;
-            } else if constexpr (std::is_same_v<Arg, std::string>) {
-                const char* s = lua_tostring(L, index);
-                return s ? std::string(s) : std::string();
-            } else {
-                static_assert(std::is_same_v<Arg, void>, "Unsupported method argument type");
-                return Arg{};
-            }
+            static_assert(detail::LuaConversion<Arg>::supported, "Unsupported method argument type");
+            return detail::LuaConversion<Arg>::read(L, index);
         }
 
         template<typename... Args, size_t... I>
-        static std::tuple<Args...> readArgs(lua_State* L, int base, std::index_sequence<I...>) {
+        static std::tuple<Args...> readArgs([[maybe_unused]] lua_State* L, [[maybe_unused]] int base,
+                                            std::index_sequence<I...>) {
             return std::make_tuple(readArg<Args>(L, base + static_cast<int>(I))...);
         }
 
@@ -360,18 +531,11 @@ class TypeRegistry {
         template<typename ReturnType>
         static void pushReturn(lua_State* L, const ReturnType& value) {
             using Decayed = std::decay_t<ReturnType>;
-            if constexpr (std::is_same_v<Decayed, bool>) {
-                lua_pushboolean(L, value);
-            } else if constexpr (std::is_integral_v<Decayed>) {
-                lua_pushinteger(L, static_cast<lua_Integer>(value));
-            } else if constexpr (std::is_floating_point_v<Decayed>) {
-                lua_pushnumber(L, static_cast<lua_Number>(value));
-            } else if constexpr (std::is_same_v<Decayed, std::string>) {
-                lua_pushstring(L, value.c_str());
-            } else if constexpr (std::is_same_v<Decayed, const char*>) {
+            if constexpr (std::is_same_v<Decayed, const char*>) {
                 lua_pushstring(L, value);
-            } else if constexpr (!std::is_void_v<Decayed>) {
-                lua_pushnil(L);
+            } else {
+                static_assert(detail::LuaConversion<Decayed>::supported, "Rules cannot use a method with this result");
+                detail::LuaConversion<Decayed>::push(L, value);
             }
         }
 
@@ -413,6 +577,13 @@ class TypeRegistry {
   private:
     /// @brief Map of type_index to descriptors
     std::unordered_map<std::type_index, TypeDescriptor> types_;
+    std::unordered_map<std::type_index, std::shared_ptr<const EnumDescriptor>> enums_;
+    std::uint64_t revision_ = 0;
+
+    static std::uint64_t nextRevision() noexcept {
+        static std::atomic<std::uint64_t> counter{0};
+        return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
 };
 
 // Inline implementations
@@ -444,18 +615,33 @@ void TypeRegistry::registerType(const std::string& name, Registrar registrar) {
 
     // Ensure the name and pointer extractor are always present.
     descriptor.name = name;
+    descriptor.pointerType = &typeid(T*);
     descriptor.extractPointer = [](const std::any& value) -> void* {
-        try {
-            return std::any_cast<T*>(value);
-        } catch (...) {
-            return nullptr;
-        }
+        T* const* pointer = std::any_cast<T*>(&value);
+        return pointer != nullptr ? *pointer : nullptr;
     };
 
-    TypeRegistrar<T> reg(descriptor);
+    TypeRegistrar<T> reg(*this, descriptor);
     registrar(reg);
 
     types_[key] = std::move(descriptor);
+    revision_ = nextRevision();
+}
+
+template<typename E>
+void TypeRegistry::registerEnum(const std::string& name, const std::vector<std::pair<std::string, E>>& values) {
+    static_assert(std::is_enum_v<E>, "registerEnum() is for enums");
+    auto descriptor = std::make_shared<EnumDescriptor>();
+    descriptor->name = name;
+    for (const auto& [valueName, value] : values) {
+        descriptor->values.emplace_back(valueName, static_cast<lua_Integer>(value));
+    }
+    descriptor->toInteger = [](const std::any& value) -> std::optional<lua_Integer> {
+        const E* number = std::any_cast<E>(&value);
+        return number != nullptr ? std::optional(static_cast<lua_Integer>(*number)) : std::nullopt;
+    };
+    enums_[typeid(E)] = std::move(descriptor);
+    revision_ = nextRevision();
 }
 
 } // namespace fastrules

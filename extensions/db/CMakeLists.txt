@@ -4,8 +4,13 @@ project(fastrules-db LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-set(FASTRULES_DB_BACKEND "sqlite3" CACHE STRING "Database backend: postgresql, mysql, sqlite3, odbc")
-set_property(CACHE FASTRULES_DB_BACKEND PROPERTY STRINGS postgresql mysql sqlite3 odbc)
+# One or more, for example "sqlite3;postgresql"
+set(FASTRULES_DB_BACKEND "sqlite3" CACHE STRING "Database backends: postgresql, mysql, sqlite3")
+foreach(_backend IN LISTS FASTRULES_DB_BACKEND)
+    if(NOT _backend MATCHES "^(postgresql|mysql|sqlite3)$")
+        message(FATAL_ERROR "FASTRULES_DB_BACKEND: unknown backend '${_backend}'. Use postgresql, mysql or sqlite3.")
+    endif()
+endforeach()
 
 set(FASTRULES_CORE_TARGET fastrules)
 # Not CMAKE_SOURCE_DIR: with FetchContent, that is the project that uses FastRules.
@@ -13,9 +18,11 @@ get_filename_component(FASTRULES_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." AB
 set(FASTRULES_INCLUDE_DIR ${FASTRULES_ROOT_DIR}/include)
 
 # SOCI must be available
-find_package(SOCI COMPONENTS core ${FASTRULES_DB_BACKEND})
-if(NOT SOCI_FOUND)
-    message(WARNING "SOCI not found. DB extension will not be built. Install SOCI via vcpkg: vcpkg install soci[core,sqlite3]:x64-windows")
+list(APPEND CMAKE_MODULE_PATH "${FASTRULES_ROOT_DIR}/cmake")
+find_package(FastRulesSOCI COMPONENTS ${FASTRULES_DB_BACKEND})
+if(NOT FastRulesSOCI_FOUND)
+    message(WARNING "The DB extension will not be built. ${FastRulesSOCI_NOT_FOUND_MESSAGE}. "
+        "Install SOCI with the vcpkg features db (SQLite) or postgresql, or with libsoci-dev on Ubuntu.")
     return()
 endif()
 
@@ -37,39 +44,27 @@ target_include_directories(fastrules-db PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<BUILD_INTERFACE:${FASTRULES_INCLUDE_DIR}>"
     "$<BUILD_INTERFACE:${FASTRULES_ROOT_DIR}/extensions/include>"
-    "$<BUILD_INTERFACE:${SOCI_INCLUDE_DIRS}>"
 )
 
-# Static builds of SOCI add a suffix to the target names.
-set(FASTRULES_SOCI_SUFFIX "")
-if(NOT TARGET SOCI::soci_core AND TARGET SOCI::soci_core_static)
-    set(FASTRULES_SOCI_SUFFIX "_static")
-endif()
+target_link_libraries(fastrules-db PUBLIC ${FASTRULES_CORE_TARGET} fastrules_soci_core)
 
-target_link_libraries(fastrules-db PUBLIC
-    ${FASTRULES_CORE_TARGET}
-    SOCI::soci_core${FASTRULES_SOCI_SUFFIX}
-)
+# Linked directly, because SOCI often cannot find the backends itself at run time.
+foreach(_backend IN LISTS FASTRULES_DB_BACKEND)
+    target_link_libraries(fastrules-db PUBLIC fastrules_soci_${_backend})
+    string(TOUPPER ${_backend} _name)
+    target_compile_definitions(fastrules-db PRIVATE FASTRULES_DB_${_name})
+endforeach()
 
-# Link sqlite3 backend directly to ensure it's available
-if(TARGET SOCI::soci_sqlite3${FASTRULES_SOCI_SUFFIX})
-    target_link_libraries(fastrules-db PUBLIC SOCI::soci_sqlite3${FASTRULES_SOCI_SUFFIX})
-else()
-    # Try to find backend library
-    find_library(SOCI_SQLITE3_LIB
-        NAMES soci_sqlite3_4_0 soci_sqlite3
-        PATHS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>lib"
-              "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib"
-              "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/lib"
-    )
-    if(SOCI_SQLITE3_LIB)
-        target_link_libraries(fastrules-db PUBLIC "$<BUILD_INTERFACE:${SOCI_SQLITE3_LIB}>")
-    endif()
+# SOCI's header for PostgreSQL includes the one of PostgreSQL itself.
+if("postgresql" IN_LIST FASTRULES_DB_BACKEND)
+    find_package(PostgreSQL REQUIRED)
+    target_include_directories(fastrules-db PRIVATE ${PostgreSQL_INCLUDE_DIRS})
 endif()
 
 # Examples
 option(FASTRULES_DB_BUILD_EXAMPLES "Build DB extension examples" ON)
-if(FASTRULES_DB_BUILD_EXAMPLES)
+# The example uses SQLite.
+if(FASTRULES_DB_BUILD_EXAMPLES AND "sqlite3" IN_LIST FASTRULES_DB_BACKEND)
     add_subdirectory(examples)
 endif()
 
@@ -102,4 +97,7 @@ install(EXPORT fastrules-db-targets
 )
 install(DIRECTORY include/fastrules
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(FILES ${FASTRULES_ROOT_DIR}/cmake/FindFastRulesSOCI.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/fastrules
 )

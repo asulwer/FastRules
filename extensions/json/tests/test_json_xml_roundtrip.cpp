@@ -129,3 +129,19 @@ TEST_CASE("Saved workflow keeps rule names and still runs") {
         check(XmlLoader::loadWorkflow(XmlLoader::saveWorkflowPretty(workflow)));
     }
 }
+
+TEST_CASE("Dependencies by id survive JSON and XML") {
+    Workflow workflow;
+    auto parent = Rule::Builder(2).withExpression("true").dependsOn(1).build();
+    parent->childRules = {Rule::Builder(3).withExpression("true").dependsOn(1).build()};
+    workflow.rules = {parent, Rule::Builder(1).withExpression("true").build()};
+
+    for (const Workflow& loaded : {JsonLoader::loadWorkflow(JsonLoader::saveWorkflow(workflow)),
+                                   XmlLoader::loadWorkflow(XmlLoader::saveWorkflow(workflow))}) {
+        REQUIRE(loaded.rules.size() == 2);
+        CHECK(loaded.rules[0]->dependsOnRuleId == 1);
+        CHECK_FALSE(loaded.rules[0]->dependsOnRuleName.has_value());
+        CHECK(loaded.rules[0]->childRules.at(0)->dependsOnRuleId == 1);
+        CHECK_FALSE(loaded.rules[1]->dependsOnRuleId.has_value());
+    }
+}

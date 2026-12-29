@@ -2,21 +2,12 @@
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <fastrules/db_repository.hpp>
-#include <filesystem>
 #include <thread>
+
+#include "open_database.hpp"
 
 using namespace fastrules;
 using namespace fastrules::ext;
-
-// Helper to generate unique temp file name
-std::filesystem::path getUniqueTempFile(const std::string& prefix) {
-    auto timestamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                         std::chrono::high_resolution_clock::now().time_since_epoch())
-                         .count();
-    auto random = std::rand();
-    return std::filesystem::temp_directory_path()
-           / (prefix + "_" + std::to_string(timestamp) + "_" + std::to_string(random) + ".db");
-}
 
 // Helper to create a rule
 std::unique_ptr<Rule> createRule(int id, const std::string& name, const std::string& expr) {
@@ -28,17 +19,9 @@ std::unique_ptr<Rule> createRule(int id, const std::string& name, const std::str
     return rule;
 }
 
-TEST_CASE("DbRuleRepository with SQLite") {
-    // Use a simple file name in the current directory to avoid temp-path issues.
-    auto tempFile = std::filesystem::current_path() / "test_rules_basic.db";
-
-    // Clean up any existing file (may fail if locked from previous crashed run)
-    try {
-        std::filesystem::remove(tempFile);
-    } catch (...) {}
-
+TEST_CASE("DbRuleRepository basics") {
     {
-        auto session = DbConnectionFactory::create("sqlite3", tempFile.string());
+        auto session = openDatabase();
         DbRuleRepository repo(session);
 
         SUBCASE("Create and read rule") {
@@ -109,28 +92,12 @@ TEST_CASE("DbRuleRepository with SQLite") {
             REQUIRE(found->dependsOnRuleName == "parent-rule");
         }
     }
-
-    // Clean up (may fail if file is still locked)
-    try {
-        std::filesystem::remove(tempFile);
-    } catch (...) {}
 }
 
-// NOTE: This test is disabled because SQLite3 (via SOCI) does not support concurrent
-// access from multiple threads using a single connection. The shared_mutex in
-// DbRuleRepository provides thread-safety at the application level, but the underlying
-// SQLite3 connection is not thread-safe for concurrent access.
-// To enable concurrent database access, use PostgreSQL or MySQL backends, or create
-// separate SQLite3 connections per thread.
-/*
+// One repository may be used from several threads: it lets them take turns.
 TEST_CASE("DbRuleRepository concurrent access") {
-    auto tempFile = getUniqueTempFile("test_concurrent");
-
-    // Clean up any existing file (may fail if locked from previous crashed run)
-    try { std::filesystem::remove(tempFile); } catch (...) {}
-
     {
-        auto session = DbConnectionFactory::create("sqlite3", tempFile.string());
+        auto session = openDatabase();
         DbRuleRepository repo(session);
 
         // Seed with some data
@@ -208,11 +175,7 @@ TEST_CASE("DbRuleRepository concurrent access") {
             REQUIRE(writeSuccessCount == 50);
 
             // Verify final count
-            REQUIRE(repo.count() == 60);  // 10 initial + 50 added
+            REQUIRE(repo.count() == 60); // 10 initial + 50 added
         }
     }
-
-    // Clean up (may fail if file is still locked)
-    try { std::filesystem::remove(tempFile); } catch (...) {}
 }
-*/

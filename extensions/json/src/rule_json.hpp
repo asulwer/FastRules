@@ -9,8 +9,8 @@
 namespace fastrules::ext::detail {
 
 enum class JsonRuleFormat {
-    Loader,     ///< JsonLoader: `dependsOnRuleName`; a missing id is generated
-    Repository, ///< JsonRuleRepository: `dependsOn`; a missing id stays 0
+    Loader,     ///< JsonLoader: `dependsOnRuleName`, `dependsOnRuleId`; a missing id is generated
+    Repository, ///< JsonRuleRepository: `dependsOn`, `dependsOnId`; a missing id stays 0
 };
 
 /// Read a rule and its children.

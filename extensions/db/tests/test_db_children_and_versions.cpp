@@ -10,6 +10,8 @@
 #include <fastrules/rule.hpp>
 #include <fastrules/workflow.hpp>
 
+#include "open_database.hpp"
+
 using namespace fastrules;
 using namespace fastrules::ext;
 
@@ -21,6 +23,8 @@ std::shared_ptr<Rule> familyRule(int id, const std::string& name) {
     auto second = Rule::Builder(id + 1).withName("second").withExpression("true").dependsOn("first").build();
     auto first = Rule::Builder(id + 2).withName("first").withExpression("true").withPriority(4).build();
     first->childRules = {Rule::Builder(id + 3).withName("leaf").withExpression("x > 0").active(true).build()};
+    first->childRules[0]->dependsOnRuleId = 43;
+    parent->dependsOnRuleId = 42;
     parent->childRules = {second, first};
     return parent;
 }
@@ -32,12 +36,15 @@ void checkFamily(const Rule& rule) {
     CHECK(rule.childRules[1]->priority == 4);
     REQUIRE(rule.childRules[1]->childRules.size() == 1);
     CHECK(rule.childRules[1]->childRules[0]->expression == "x > 0");
+    CHECK(rule.dependsOnRuleId == 42);
+    CHECK_FALSE(rule.childRules[0]->dependsOnRuleId.has_value());
+    CHECK(rule.childRules[1]->childRules[0]->dependsOnRuleId == 43);
 }
 
 } // namespace
 
 TEST_CASE("DbRuleRepository keeps child rules") {
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
     DbRuleRepository repository(session);
     repository.save(*familyRule(10, "a"));
     repository.save(*familyRule(20, "b"));
@@ -58,6 +65,7 @@ TEST_CASE("DbRuleRepository keeps child rules") {
     plain.expression = "true";
     repository.save(plain);
     CHECK(repository.findById(10)->childRules.empty());
+    CHECK_FALSE(repository.findById(10)->dependsOnRuleId.has_value());
 
     auto smaller = familyRule(20, "b");
     smaller->childRules.pop_back();
@@ -66,7 +74,7 @@ TEST_CASE("DbRuleRepository keeps child rules") {
 }
 
 TEST_CASE("DbWorkflowRepository saves its rules and runs after loading") {
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
     DbWorkflowRepository repository(session); // no rule was saved separately
     Workflow workflow;
     workflow.id = 1;
@@ -82,6 +90,10 @@ TEST_CASE("DbWorkflowRepository saves its rules and runs after loading") {
     checkFamily(*loaded->rules[0]);
     CHECK(loaded->rules[0]->childRules[0]->parentRule.lock() == loaded->rules[0]);
 
+    for (const auto& rule : loaded->rules) { // the workflow has no rules 42 and 43
+        rule->dependsOnRuleId.reset();
+        rule->childRules[1]->childRules[0]->dependsOnRuleId.reset();
+    }
     LuaEngine engine;
     for (const int x : {1, -1}) {
         CAPTURE(x);
@@ -94,7 +106,7 @@ TEST_CASE("DbWorkflowRepository saves its rules and runs after loading") {
 }
 
 TEST_CASE("DbVersionRepository keeps the version's own time") {
-    auto session = DbConnectionFactory::create("sqlite3", ":memory:");
+    auto session = openDatabase();
     DbVersionRepository repository(session);
     for (const std::time_t seconds : {1700000000, 1720000000}) { // winter and summer
         CAPTURE(seconds);

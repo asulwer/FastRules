@@ -90,6 +90,8 @@ TEST_CASE("JSON loader names the rule and field of a bad value") {
         {"timeout", "1.5"},
         {"cacheDuration", "true"},
         {"dependsOnRuleName", "3"},
+        {"dependsOnRuleId", R"("first")"},
+        {"dependsOnRuleId", "1.5"},
         {"childRules", "{}"},
         {"id", R"("12abc")"},
         {"id", "1.5"},
@@ -105,7 +107,7 @@ TEST_CASE("JSON loader names the rule and field of a bad value") {
 }
 
 TEST_CASE("JSON loader rejects unknown fields and wrong shapes") {
-    for (const char* field : {"active", "timeoutMs", "cacheDurationMs", "dependsOnRuleId", "isactive"}) {
+    for (const char* field : {"active", "timeoutMs", "cacheDurationMs", "dependsOnId", "isactive"}) {
         CAPTURE(field);
         const std::string json = std::string(R"({"id": 7, ")") + field + "\": null}";
         const std::string error = errorOf([&] { (void)JsonLoader::loadRule(json); });
@@ -150,7 +152,8 @@ TEST_CASE("XML loader names the rule and attribute of a bad value") {
 
 TEST_CASE("XML loader rejects unknown names, also in the workflow") {
     CHECK_THROWS_AS((void)XmlLoader::loadRule(R"(<rule id="1" active="false"/>)"), RuleException);
-    CHECK_THROWS_AS((void)XmlLoader::loadRule(R"(<rule id="1"><dependsOnRuleId>2</dependsOnRuleId></rule>)"),
+    CHECK_THROWS_AS((void)XmlLoader::loadRule(R"(<rule id="1"><dependsOn>2</dependsOn></rule>)"), RuleException);
+    CHECK_THROWS_AS((void)XmlLoader::loadRule(R"(<rule id="1"><dependsOnRuleId>two</dependsOnRuleId></rule>)"),
                     RuleException);
     CHECK_THROWS_AS((void)XmlLoader::loadRule(R"(<rule id="1"><childRules><child/></childRules></rule>)"),
                     RuleException);
@@ -249,7 +252,7 @@ TEST_CASE("Every field in the JSON reference table exists") {
         CHECK_NOTHROW((void)JsonLoader::loadRule("{\"" + field + "\": null}"));
         ++fields;
     }
-    CHECK(fields == 11);
+    CHECK(fields == 12);
 }
 
 TEST_CASE("Documentation does not mention removed names") {
@@ -260,8 +263,8 @@ TEST_CASE("Documentation does not mention removed names") {
             continue;
         }
         const std::string text = readFile(entry.path());
-        for (const char* stale : {"dependsOnRuleId", "timeoutMs", "cacheDurationMs", "JsonParseException",
-                                  "XmlParseException", "\"active\"", "`active`"}) {
+        for (const char* stale :
+             {"timeoutMs", "cacheDurationMs", "JsonParseException", "XmlParseException", "\"active\"", "`active`"}) {
             CAPTURE(name);
             CAPTURE(stale);
             CHECK_FALSE(contains(text, stale));

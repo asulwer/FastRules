@@ -178,6 +178,20 @@ fastrules_error_t fastrules_workflow_set_rule_priority(
     int priority
 );
 
+// Make a rule wait for another one, given by id or by name
+fastrules_error_t fastrules_workflow_set_rule_dependency(
+    fastrules_engine_t engine,
+    fastrules_workflow_t workflow,
+    int rule_id,
+    int depends_on_id
+);
+fastrules_error_t fastrules_workflow_set_rule_dependency_by_name(
+    fastrules_engine_t engine,
+    fastrules_workflow_t workflow,
+    int rule_id,
+    const char* depends_on_name
+);
+
 // Compile workflow
 fastrules_error_t fastrules_workflow_compile(
     fastrules_engine_t engine,
@@ -205,6 +219,22 @@ fastrules_error_t fastrules_workflow_execute_parallel(
     fastrules_workflow_t workflow,
     const char* params_str,
     char** results
+);
+
+// Execute one rule, given by id or by name, and the rules it depends on
+fastrules_error_t fastrules_workflow_execute_rule(
+    fastrules_engine_t engine,
+    fastrules_workflow_t workflow,
+    int rule_id,
+    const char* params_str,
+    char** result
+);
+fastrules_error_t fastrules_workflow_execute_rule_by_name(
+    fastrules_engine_t engine,
+    fastrules_workflow_t workflow,
+    const char* rule_name,
+    const char* params_str,
+    char** result
 );
 
 // Free result memory

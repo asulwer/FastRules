@@ -48,11 +48,12 @@ set -- -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_E
 targets="fastrules_tests fastrules-json-tests fastrules-xml-tests"
 if [ -n "$vcpkg" ]; then
     set -- "$@" "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" \
-        "-DVCPKG_MANIFEST_FEATURES=tests;json;xml;db"
+        "-DVCPKG_MANIFEST_FEATURES=tests;json;xml;db;postgresql" \
+        "-DFASTRULES_DB_BACKEND=sqlite3;postgresql"
     targets="$targets fastrules-db-tests"
 else
     say "vcpkg was not found, using system packages without the DB extension."
-    set -- "$@" -DFASTRULES_BUILD_DB=OFF
+    set -- "$@" -DFASTRULES_BUILD_DB_EXT=OFF
 fi
 
 # Always configure: that is what picks up new test files. Build only the test

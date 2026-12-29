@@ -260,6 +260,9 @@ void XmlRuleRepository::ruleToXml(const Rule& rule, pugi::xml_node& parent) cons
     if (rule.dependsOnRuleName) {
         node.append_attribute("dependsOn") = rule.dependsOnRuleName->c_str();
     }
+    if (rule.dependsOnRuleId) {
+        node.append_attribute("dependsOnId") = *rule.dependsOnRuleId;
+    }
 
     if (!rule.expression.empty()) {
         node.append_child("expression").text() = rule.expression.c_str();

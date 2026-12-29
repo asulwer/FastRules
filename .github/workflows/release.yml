@@ -21,11 +21,11 @@ jobs:
         run: |
           sudo apt update
           sudo apt install -y liblua5.4-dev libspdlog-dev nlohmann-json3-dev libpugixml-dev
-          # SOCI is not in the Ubuntu repositories, so there is no DB extension.
+          # Without the DB extension: it depends on which database is used.
 
       - name: Build
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB=OFF
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB_EXT=OFF
           cmake --build build --parallel
 
       - name: Package

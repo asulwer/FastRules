@@ -39,6 +39,30 @@
         }
       ]
     },
+    "postgresql": {
+      "description": "Database persistence via SOCI with PostgreSQL; works with or without the db feature",
+      "dependencies": [
+        {
+          "name": "soci",
+          "features": ["postgresql"],
+          "default-features": false
+        },
+        {
+          "name": "libpq",
+          "default-features": false
+        }
+      ]
+    },
+    "postgresql-tls": {
+      "description": "Encrypted connections to PostgreSQL; brings OpenSSL",
+      "dependencies": [
+        {
+          "name": "libpq",
+          "features": ["openssl"],
+          "default-features": false
+        }
+      ]
+    },
     "tests": {
       "description": "Build test suite",
       "dependencies": ["doctest"]

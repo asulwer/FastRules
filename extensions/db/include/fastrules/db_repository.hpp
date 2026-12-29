@@ -3,7 +3,7 @@
 #include <fastrules/db_bool.hpp>
 #include <fastrules/repository.hpp>
 #include <memory>
-#include <shared_mutex>
+#include <mutex>
 #include <soci/soci.h>
 #include <string>
 
@@ -13,7 +13,10 @@ namespace ext {
 /**
  * Database-backed implementation of IRuleRepository using SOCI.
  *
- * Supports PostgreSQL, MySQL, SQLite, Oracle, SQL Server via SOCI backends.
+ * Supports the databases it was built for: see FASTRULES_DB_BACKEND.
+ *
+ * Every call uses a transaction of its own, so do not call it inside one. Repositories
+ * that share a session must not be used at the same time; give each thread its own.
  *
  * Connection string format (backend-specific):
  *   PostgreSQL: "dbname=rules host=localhost user=fastrules password=***"
@@ -55,20 +58,27 @@ class DbRuleRepository : public IRuleRepository {
     }
 
   private:
-    std::shared_ptr<soci::session> session_;
-    mutable std::shared_mutex mutex_; // Read-write lock for thread safety
+    struct ExistingSchema {};
+    /// For use inside another repository, which has created the tables.
+    DbRuleRepository(std::shared_ptr<soci::session> session, ExistingSchema) : session_(std::move(session)) {}
 
-    Rule rowToRule(soci::row& row);
+    std::shared_ptr<soci::session> session_;
+    std::mutex mutex_; // A session can only be used by one thread at a time
+
+    static Rule rowToRule(soci::row& row);
     void insertRule(const Rule& rule);
     void updateRule(const Rule& rule);
 
     /// Save a rule and its children; the caller holds the transaction.
     void saveInTransaction(const Rule& rule);
     void insertChildren(int rootId, const Rule& parent, int parentSeq, int& seq, int depth);
+    void insertIdDependency(int rootId, int seq, const Rule& rule);
     /// Add the stored children to a rule read by rowToRule().
     void loadChildren(Rule& root);
+    std::optional<Rule> findInTransaction(int id);
 
     friend class DbWorkflowRepository;
+    friend class DbVersionRepository;
 };
 
 /**
@@ -82,6 +92,7 @@ class DbWorkflowRepository : public IWorkflowRepository {
     void save(const Workflow& workflow) override;
     std::optional<Workflow> findById(int id) override;
     std::vector<Workflow> findAll() override;
+    std::optional<Workflow> findByName(const std::string& name) override;
     void remove(int id) override;
     bool exists(int id) override;
     size_t count() override;
@@ -93,17 +104,18 @@ class DbWorkflowRepository : public IWorkflowRepository {
     }
 
   private:
-    /// Load a workflow assuming the caller already holds mutex_.
-    /// Exists so findAll() does not re-acquire the shared_mutex it is holding,
-    /// which is undefined behaviour and can deadlock.
-    std::optional<Workflow> findByIdLocked(int id);
+    /// Load a workflow; the caller holds mutex_ and a transaction.
+    std::optional<Workflow> findInTransaction(int id);
 
     std::shared_ptr<soci::session> session_;
-    mutable std::shared_mutex mutex_;
+    std::mutex mutex_;
 };
 
 /**
  * Database-backed implementation of IVersionRepository using SOCI.
+ *
+ * To edit rules so that every change can be undone, save them with saveRule() and
+ * bring back an earlier version with restoreVersion().
  */
 class DbVersionRepository : public IVersionRepository {
   public:
@@ -115,17 +127,45 @@ class DbVersionRepository : public IVersionRepository {
     std::optional<RuleVersion> findVersion(int ruleId, const std::string& versionId) override;
     void removeAllVersionsForRule(int ruleId) override;
 
+    /**
+     * Save a rule, with its child rules, and record the result as a new version.
+     *
+     * The first time, the rule that is in the database is recorded as well, so that
+     * it can be brought back too. All of it is one transaction.
+     *
+     * @return The id of the new version: "v1", "v2" and so on
+     */
+    std::string saveRule(const Rule& rule, const std::string& author = "", const std::string& changeSummary = "");
+
+    /**
+     * Make an earlier version of a rule the current one, and record that as a new version.
+     *
+     * Versions from saveRule() bring back the whole rule. Those from saveVersion() only
+     * have the expression, action, priority and active state; the rest stays as it is.
+     *
+     * @return The restored rule
+     * @throws RuleException if the rule has no such version
+     */
+    Rule restoreVersion(int ruleId, const std::string& versionId, const std::string& author = "");
+
     void createSchema();
     soci::session& session() {
         return *session_;
     }
 
   private:
+    std::string record(const Rule& rule, const std::string& author, const std::string& changeSummary);
+    void insertTree(const std::string& versionId, int ruleId, int number, const Rule& rule, int parentSeq, int& seq,
+                    int depth);
+    std::optional<Rule> loadTree(int ruleId, const std::string& versionId);
+    void insertVersion(const RuleVersion& version, int ruleId);
+    std::vector<RuleVersion> selectVersions(int ruleId);
+
     /// Map a result row to a RuleVersion, tolerating NULL columns.
     static RuleVersion rowToVersion(soci::row& row, int ruleId);
 
     std::shared_ptr<soci::session> session_;
-    mutable std::shared_mutex mutex_;
+    std::mutex mutex_;
 };
 
 /**

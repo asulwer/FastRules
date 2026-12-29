@@ -160,6 +160,7 @@ bool RateLimiter::isAllowed(const std::string& ruleName) {
 void RateLimiter::configure(const Config& config) {
     std::lock_guard<std::mutex> lock(statesMutex_);
     states_[config.ruleName].config = config;
+    hasLimits_.store(true, std::memory_order_release);
 }
 
 /**
@@ -173,6 +174,7 @@ void RateLimiter::configure(const Config& config) {
 void RateLimiter::remove(const std::string& ruleName) {
     std::lock_guard<std::mutex> lock(statesMutex_);
     states_.erase(ruleName);
+    hasLimits_.store(!states_.empty(), std::memory_order_release);
 }
 
 /**
@@ -184,6 +186,7 @@ void RateLimiter::remove(const std::string& ruleName) {
 void RateLimiter::reset() {
     std::lock_guard<std::mutex> lock(statesMutex_);
     states_.clear();
+    hasLimits_.store(false, std::memory_order_release);
 }
 
 // ============================================================================

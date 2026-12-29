@@ -43,6 +43,7 @@ namespace fastrules {
 RuleContext::RuleContext(const RuleContext& other) {
     std::shared_lock lock(other.mutex_);
     results_ = other.results_;
+    outcomes_ = other.outcomes_;
     variables_ = other.variables_;
     lastError_ = other.lastError_;
 }
@@ -57,6 +58,7 @@ RuleContext& RuleContext::operator=(const RuleContext& other) {
         std::lock(otherLock, thisLock);
 
         results_ = other.results_;
+        outcomes_ = other.outcomes_;
         variables_ = other.variables_;
         lastError_ = other.lastError_;
     }
@@ -79,6 +81,38 @@ RuleContext& RuleContext::operator=(const RuleContext& other) {
 void RuleContext::setResult(const std::string& ruleName, const RuleResult& result) {
     std::unique_lock lock(mutex_);
     results_[ruleName] = result;
+    if (result.ruleId != 0) {
+        Outcome& outcome = outcomes_[result.ruleId];
+        if (!outcome.isTopLevel) {
+            outcome.ruleName = result.ruleName;
+            outcome.success = result.isSuccess();
+        }
+    }
+}
+
+void RuleContext::markTopLevel(const RuleResult& result) {
+    if (result.ruleId != 0) {
+        std::unique_lock lock(mutex_);
+        outcomes_[result.ruleId] = {result.ruleName, result.isSuccess(), true};
+    }
+}
+
+bool RuleContext::hasSucceeded(const std::string& ruleName) const {
+    std::shared_lock lock(mutex_);
+    const auto it = results_.find(ruleName);
+    return it != results_.end() && it->second.isSuccess();
+}
+
+bool RuleContext::hasSucceeded(int topLevelRuleId) const {
+    std::shared_lock lock(mutex_);
+    const auto it = outcomes_.find(topLevelRuleId);
+    return it != outcomes_.end() && it->second.isTopLevel && it->second.success;
+}
+
+std::optional<RuleContext::Outcome> RuleContext::getOutcome(int ruleId) const {
+    std::shared_lock lock(mutex_);
+    const auto it = outcomes_.find(ruleId);
+    return it == outcomes_.end() ? std::nullopt : std::optional(it->second);
 }
 
 /**
@@ -154,6 +188,7 @@ std::optional<std::any> RuleContext::getVariable(const std::string& name) const 
 void RuleContext::clear() {
     std::unique_lock lock(mutex_);
     results_.clear();
+    outcomes_.clear();
     variables_.clear();
 }
 

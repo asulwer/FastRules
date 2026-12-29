@@ -95,6 +95,17 @@ class ElementReader {
         }
     }
 
+    void readElement(const char* name, int& target) const {
+        if (const auto element = node_.child(name)) {
+            const auto number = ext::detail::parseInteger<int>(element.text().as_string(""));
+            if (!number.has_value()) {
+                throw RuleException(where_ + ": element '" + name + "' must be a whole number, but is \""
+                                    + element.text().as_string("") + "\"");
+            }
+            target = *number;
+        }
+    }
+
     /// The rules inside a list element, which may hold nothing else.
     [[nodiscard]] std::vector<pugi::xml_node> readRuleNodes(const char* listName) const {
         std::vector<pugi::xml_node> rules;
@@ -131,7 +142,8 @@ std::shared_ptr<Rule> readRuleAtDepth(const pugi::xml_node& node, ext::detail::X
     const bool isLoader = format == ext::detail::XmlRuleFormat::Loader;
     Names attributes{"id", "name", "isActive", "priority", "timeout", "cacheDuration"};
     Names elements{"expression", "action", "childRules"};
-    for (const char* name : {"description", isLoader ? "dependsOnRuleName" : "dependsOn"}) {
+    for (const char* name :
+         {"description", isLoader ? "dependsOnRuleName" : "dependsOn", isLoader ? "dependsOnRuleId" : "dependsOnId"}) {
         (isLoader ? elements : attributes).emplace_back(name);
     }
     const ElementReader reader(node, "Rule", attributes, elements);
@@ -150,10 +162,16 @@ std::shared_ptr<Rule> readRuleAtDepth(const pugi::xml_node& node, ext::detail::X
         if (node.child("dependsOnRuleName")) {
             reader.readElement("dependsOnRuleName", rule->dependsOnRuleName.emplace());
         }
+        if (node.child("dependsOnRuleId")) {
+            reader.readElement("dependsOnRuleId", rule->dependsOnRuleId.emplace());
+        }
     } else {
         reader.read("description", rule->description);
         if (node.attribute("dependsOn")) {
             reader.read("dependsOn", rule->dependsOnRuleName.emplace());
+        }
+        if (node.attribute("dependsOnId")) {
+            reader.read("dependsOnId", rule->dependsOnRuleId.emplace());
         }
     }
     for (const auto& child : reader.readRuleNodes("childRules")) {
@@ -195,7 +213,7 @@ static void serializeRule(pugi::xml_node& parent, const Rule& rule) {
     auto node = parent.append_child("rule");
     node.append_attribute("id").set_value(rule.id);
     if (!rule.name.empty()) {
-        node.append_attribute("name").set_value(rule.name.c_str()); // dependencies refer to rules by name
+        node.append_attribute("name").set_value(rule.name.c_str()); // dependencies can refer to rules by name
     }
     node.append_attribute("isActive").set_value(rule.isActive);
     node.append_attribute("priority").set_value(rule.priority);
@@ -222,6 +240,9 @@ static void serializeRule(pugi::xml_node& parent, const Rule& rule) {
     if (rule.dependsOnRuleName.has_value()) {
         auto dep = node.append_child("dependsOnRuleName");
         dep.text().set(rule.dependsOnRuleName.value().c_str());
+    }
+    if (rule.dependsOnRuleId.has_value()) {
+        node.append_child("dependsOnRuleId").text().set(rule.dependsOnRuleId.value());
     }
     if (!rule.childRules.empty()) {
         auto children = node.append_child("childRules");

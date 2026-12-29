@@ -7,34 +7,35 @@ nav_order: 3
 
 # Database Extension
 
-The `fastrules-db` extension persists rules and workflows to a relational database via [SOCI](https://soci.sourceforge.net/). Supports PostgreSQL, MySQL, SQLite, Oracle, and ODBC backends.
+The `fastrules-db` extension persists rules and workflows to a relational database via [SOCI](https://soci.sourceforge.net/). It supports PostgreSQL, SQLite and MySQL. The tests run with PostgreSQL and SQLite.
 
 ## Installation
 
-### Prerequisites
+Choose the databases with `FASTRULES_DB_BACKEND`: `sqlite3` (the default), `postgresql`,
+`mysql`, or several, as in `"sqlite3;postgresql"`. Only those are needed to build and run.
 
-Install SOCI via vcpkg:
-
-**Windows:**
+**Ubuntu**, PostgreSQL alone:
 ```bash
-vcpkg install soci[soci-core,sqlite3] --triplet x64-windows
+sudo apt install liblua5.4-dev libspdlog-dev libsoci-dev libpq-dev libboost-dev
+cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=postgresql
 ```
 
-**Linux/macOS:**
-```bash
-vcpkg install soci[soci-core,sqlite3]
+**Windows**, with vcpkg, PostgreSQL alone:
+```powershell
+cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=postgresql `
+    "-DVCPKG_MANIFEST_FEATURES=json;xml;postgresql" `
+    "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 ```
 
-### CMake
+This does not bring OpenSSL, so connections are not encrypted. If the server is on another
+computer, add the vcpkg feature `postgresql-tls`, which does. Ubuntu's `libpq` can always
+encrypt.
 
-```bash
-cmake -B build -S . \
-    -DFASTRULES_BUILD_EXTENSIONS=ON \
-    -DFASTRULES_BUILD_DB=ON
-```
+The vcpkg feature for SQLite is `db`. To leave out the JSON and XML extensions, add
+`-DFASTRULES_BUILD_JSON_EXT=OFF -DFASTRULES_BUILD_XML_EXT=OFF`.
 
 ```cmake
-target_link_libraries(your_target fastrules fastrules-db)
+target_link_libraries(your_target fastrules::fastrules fastrules::db)
 ```
 
 ## Loading and Saving a Workflow
@@ -56,8 +57,8 @@ int main() {
     workflow.rules = {Rule::create(1, "age >= 18").withName("adult").build()};
     workflows.save(workflow);
 
-    // Load by ID; empty if there is no such workflow
-    auto loaded = workflows.findById(1);
+    // Load by ID or name; empty if there is no such workflow
+    auto loaded = workflows.findByName("customer-validation");  // or findById(1)
     if (!loaded.has_value()) {
         return 1;
     }
@@ -73,6 +74,35 @@ int main() {
 Rules belong to the database, not to one workflow: saving a workflow updates its rules
 for every workflow that uses them.
 
+Saving and loading a workflow are one transaction each. Nobody ever loads half of a
+change, and a workflow that cannot be saved completely is not changed at all. Do not call
+the repositories inside a transaction of your own.
+
+A session can only be used by one thread at a time. A repository takes care of that for
+its own calls; give other threads and other repositories used at the same time their own
+session.
+
+## Editing Rules, with History
+
+`DbVersionRepository` saves rules so that every change can be undone, for example for a
+page where people edit them:
+
+```cpp
+ext::DbVersionRepository versions(session);
+
+rule.expression = "roll <= 60";
+versions.saveRule(rule, "Alice", "Easier");  // returns "v2"
+
+for (const auto& version : versions.findVersionsForRule(rule.id)) {  // newest first
+    std::cout << version.versionId << " " << version.author << ": " << version.changeSummary << "\n";
+}
+
+versions.restoreVersion(rule.id, "v1", "Bob");  // and records that as "v3"
+```
+
+A version has the whole rule with its child rules. The first `saveRule()` also records
+the rule as it was before, here as `v1`. Changes saved in other ways are not recorded.
+
 ## Database Schema
 
 | Table | Contents |
@@ -81,9 +111,12 @@ for every workflow that uses them.
 | `rules` | Top-level rules |
 | `rule_children` | Child rules at any depth, stored with their top-level rule |
 | `workflow_rules` | Which rules a workflow has, and in which order |
+| `rule_id_dependencies` | Dependencies of rules given by id |
 | `rule_versions` | Rule history; `created_at` is in UTC |
+| `rule_version_rules` | The whole rule of each version |
 
-Missing tables are created when a repository is constructed. See `createSchema()` in
+Missing tables are created when a repository is constructed, so existing databases need
+no migration. The user must be allowed to create tables. See `createSchema()` in
 `db_repository.cpp` for the columns.
 
 ## Supported Backends
@@ -94,8 +127,7 @@ Pass the backend name and its connection string to `DbConnectionFactory::create`
 |---|---|---|
 | `sqlite3` | `path/to/rules.db` | File-based, zero config |
 | `postgresql` | `dbname=rules host=localhost user=fastrules password=...` | Production recommended |
-| `mysql` | `db=rules user=fastrules password=...` | Widely supported |
-| `odbc` | `DSN=rules` | Windows/enterprise |
+| `mysql` | `db=rules user=fastrules password=...` | Not tested |
 
 ## Error Handling
 
@@ -107,7 +139,3 @@ try {
     std::cerr << "Database error: " << e.what() << "\n";
 }
 ```
-
-## See Also
-
-- [Database Extension Setup Guide](../db_extension_setup.md) — detailed SOCI installation steps

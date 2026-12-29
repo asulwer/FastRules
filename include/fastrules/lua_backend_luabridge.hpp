@@ -29,10 +29,13 @@ class LuaBridge3Backend : public LuaBackend {
     void compileAction(const std::string& id, const std::string& code) override;
 
     // ── Execution ───────────────────────────────────────────────────────────
-    [[nodiscard]] std::unique_ptr<LuaValue>
-    evaluate(const std::string& id, const std::vector<std::pair<std::string, std::any>>& params) override;
-
-    void executeAction(const std::string& id, const std::vector<std::pair<std::string, std::any>>& params) override;
+    [[nodiscard]] int chunkHandle(const std::string& id) const override;
+    [[nodiscard]] bool evaluate(int handle) override;
+    void executeAction(int handle) override;
+    void setStrict(bool strict) override;
+    void beginRun(const std::vector<std::string>& optionalNames) override;
+    void endRun() override;
+    void setContextFunction(int (*getResult)(lua_State*)) override;
 
     // ── Coroutines ──────────────────────────────────────────────────────────
     [[nodiscard]] void* createCoroutine(const std::string& id) override;
@@ -86,12 +89,11 @@ class LuaBridge3Backend : public LuaBackend {
     // ── Table creation ─────────────────────────────────────────────────────
     [[nodiscard]] std::unique_ptr<LuaValue> createTable() override;
 
-    // ── Type / Action binding (stubs -- full implementation later) ──────────
+    // ── Type / Action binding ──────────
     void bindTypes(TypeRegistry* registry) override;
     void bindActions(ActionCallbacks* callbacks) override;
-    void setRegisteredTypeGlobal(const std::string& name, const std::type_index& type, const std::any& value,
-                                 TypeRegistry* registry) override;
-    void clearRegisteredTypeGlobal(const std::string& name) override;
+    void setParameter(const std::string& name, const std::any& value, const std::optional<std::type_index>& type,
+                      TypeRegistry* registry) override;
 
   private:
     struct Impl;

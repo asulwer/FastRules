@@ -16,6 +16,15 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.28] - 2026-12-28
+
+Mistakes in rules are errors that name the rule, the type and the field, and rules run about
+2.4 times as fast. Rules can use enums, and be referred to by id as well as by name. The
+database extension works with PostgreSQL and can bring back earlier versions of a rule.
+
+Rules that relied on unknown names counting as nil need a change, or
+`LuaEngine::setStrict(false)`.
+
 ## [2026.12.24-2] - 2026-12-24
 
 The JSON, XML and database extensions work with FetchContent, and each can be built

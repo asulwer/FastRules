@@ -81,16 +81,16 @@ All of these return the same results in the same order as `execute`, and accept 
 ```cpp
 RuleResult executeRule(
     LuaEngine& engine,
-    int ruleId,
+    int ruleId,  // or: const std::string& ruleName
     const std::vector<RuleParameter>& parameters,
     const std::stop_token& stopToken = {});
 ```
 
 Executes one rule. Its child rules run as part of it, and the rules that it or its
-children depend on run first. No other rules run. The id can also be that of a child
+children depend on run first. No other rules run. The rule can also be a child
 rule; its parent is then not checked.
 
-Throws `RuleValidationException` if no rule, or more than one, has this id.
+Throws `RuleValidationException` if no rule, or more than one, has this id or name.
 
 ## Cancelling a run
 

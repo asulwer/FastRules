@@ -12,6 +12,7 @@ execute_process(
         "-DFASTRULES_VERSION=${VERSION}"
         "-DFETCHCONTENT_SOURCE_DIR_LUABRIDGE3=${LUABRIDGE_DIR}"
         "-DCOMPONENTS=${COMPONENTS}"
+        "-DFASTRULES_DB_BACKEND=${DB_BACKEND}"
     COMMAND_ERROR_IS_FATAL ANY
 )
 run("${CMAKE_COMMAND}" --build "${work}" --config "${CONFIG}" --parallel --target run)

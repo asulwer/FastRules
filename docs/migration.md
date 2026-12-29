@@ -120,7 +120,6 @@ The following APIs are deprecated and will be removed in 0.3.0:
 
 | Deprecated | Replacement |
 |------------|-------------|
-| `Rule::dependsOnRuleId` | `Rule::dependsOnRuleName` |
 | `LuaEngine::compile()` | `LuaEngine::compileExpression()` |
 | `Workflow::execute(params)` | `Workflow::execute(engine, params)` |
 

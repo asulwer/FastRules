@@ -108,10 +108,11 @@ include(FetchContent)
 
 FetchContent_Declare(
     luabridge3
-    GIT_REPOSITORY https://github.com/kunitoki/LuaBridge3.git
-    GIT_TAG master
-    GIT_SHALLOW TRUE
-    GIT_PROGRESS TRUE
+    # A fixed commit (2026-12-03, after 3.0-rc16), so that builds do not change by
+    # themselves. As an archive, because git can only fetch a commit with its whole
+    # history, which takes minutes.
+    URL https://github.com/kunitoki/LuaBridge3/archive/9825b29a6400fa6bc4b5f02b7628a74a6c01ec90.tar.gz
+    URL_HASH SHA256=4fe859e2af231d107f46a72625607dc84bf32ff609009c0e6af96ff9f2707ce7
 )
 
 # spdlog exports the same config package name from vcpkg and system packages
@@ -622,10 +623,12 @@ if(FASTRULES_BUILD_TESTS)
     add_test(NAME installed_package
         COMMAND ${CMAKE_COMMAND} ${_FASTRULES_CONSUMER_OPTIONS}
             "-DCOMPONENTS=${_FASTRULES_COMPONENTS}"
+            "-DDB_BACKEND=${FASTRULES_DB_BACKEND}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_package.cmake")
     add_test(NAME fetchcontent
         COMMAND ${CMAKE_COMMAND} ${_FASTRULES_CONSUMER_OPTIONS}
             "-DCOMPONENTS=${_FASTRULES_COMPONENTS}"
+            "-DDB_BACKEND=${FASTRULES_DB_BACKEND}"
             "-DVERSION=${PROJECT_VERSION}"
             "-DLUABRIDGE_DIR=${luabridge3_SOURCE_DIR}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_fetchcontent.cmake")

@@ -1,18 +1,19 @@
+#include <algorithm>
 #include <ctime>
 #include <fastrules/db_bool.hpp>
 #include <fastrules/db_repository.hpp>
 #include <fastrules/detail/parse_value.hpp>
-#include <soci/sqlite3/soci-sqlite3.h>
 #include <unordered_map>
 
-// Optional backends — only include if available
-#if __has_include(<soci\postgresql.h>)
-#include <soci/postgresql.h>
-extern "C" void register_factory_postgresql();
+// The backends that FASTRULES_DB_BACKEND asks for
+#ifdef FASTRULES_DB_SQLITE3
+#include <soci/sqlite3/soci-sqlite3.h>
 #endif
-#if __has_include(<soci\mysql.h>)
-#include <soci/mysql.h>
-extern "C" void register_factory_mysql();
+#ifdef FASTRULES_DB_POSTGRESQL
+#include <soci/postgresql/soci-postgresql.h>
+#endif
+#ifdef FASTRULES_DB_MYSQL
+#include <soci/mysql/soci-mysql.h>
 #endif
 
 // Windows-specific: Ensure DLLs are found by setting the DLL search path
@@ -36,11 +37,30 @@ struct WindowsDllPathSetup {
 } // namespace
 #endif
 
-// Static backend registration removed - using SOCI's built-in dynamic loading
-// which works correctly when DLLs are in the same directory as the executable
-
 namespace fastrules {
 namespace ext {
+
+namespace {
+
+/// A transaction for loading something with several queries. All of them see the
+/// database as it was at the first one, never half of what another connection saves.
+class ReadTransaction {
+  public:
+    explicit ReadTransaction(soci::session& session) : transaction_(session) {
+        // By default, PostgreSQL shows each query what was saved until then.
+        if (session.get_backend_name() == "postgresql") {
+            session << "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
+        }
+    }
+    void finish() {
+        transaction_.commit();
+    }
+
+  private:
+    soci::transaction transaction_;
+};
+
+} // namespace
 
 // ============================================================================
 // DbRuleRepository
@@ -61,7 +81,7 @@ void DbRuleRepository::createSchema() {
                  "  priority INT DEFAULT 0,"
                  "  timeout_ms INT,"
                  "  cache_duration_ms INT,"
-                 "  depends_on_rule_name VARCHAR(255)," // Reference by name, not ID
+                 "  depends_on_rule_name VARCHAR(255)," // By id: see rule_id_dependencies
                  "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
                  "  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
                  ")";
@@ -93,10 +113,19 @@ void DbRuleRepository::createSchema() {
                  "  depends_on_rule_name VARCHAR(255),"
                  "  PRIMARY KEY (root_rule_id, seq)"
                  ")";
+
+    // Dependencies by id, also in a table of their own so that existing databases
+    // need no migration. seq is that of the child, or -1 for the root rule.
+    *session_ << "CREATE TABLE IF NOT EXISTS rule_id_dependencies ("
+                 "  root_rule_id INT NOT NULL,"
+                 "  seq INT NOT NULL,"
+                 "  depends_on_rule_id INT NOT NULL,"
+                 "  PRIMARY KEY (root_rule_id, seq)"
+                 ")";
 }
 
 void DbRuleRepository::save(const Rule& rule) {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     soci::transaction tr(*session_);
     saveInTransaction(rule);
@@ -116,8 +145,18 @@ void DbRuleRepository::saveInTransaction(const Rule& rule) {
     }
 
     *session_ << "DELETE FROM rule_children WHERE root_rule_id = :id", soci::use(rule.id);
+    *session_ << "DELETE FROM rule_id_dependencies WHERE root_rule_id = :id", soci::use(rule.id);
+    insertIdDependency(rule.id, -1, rule);
     int seq = 0;
     insertChildren(rule.id, rule, -1, seq, 0);
+}
+
+void DbRuleRepository::insertIdDependency(int rootId, int seq, const Rule& rule) {
+    if (rule.dependsOnRuleId.has_value()) {
+        *session_ << "INSERT INTO rule_id_dependencies (root_rule_id, seq, depends_on_rule_id) "
+                     "VALUES (:root, :seq, :dep)",
+            soci::use(rootId), soci::use(seq), soci::use(*rule.dependsOnRuleId);
+    }
 }
 
 void DbRuleRepository::insertChildren(int rootId, const Rule& parent, int parentSeq, int& seq, int depth) {
@@ -143,11 +182,25 @@ void DbRuleRepository::insertChildren(int rootId, const Rule& parent, int parent
             soci::use(child->expression), soci::use(child->action), soci::use(child->description), soci::use(isActive),
             soci::use(child->priority), soci::use(timeoutMs), soci::use(cacheMs), soci::use(dependsOn);
 
+        insertIdDependency(rootId, childSeq, *child);
         insertChildren(rootId, *child, childSeq, seq, depth + 1);
     }
 }
 
 void DbRuleRepository::loadChildren(Rule& root) {
+    std::unordered_map<int, int> dependencyIds; // by seq
+    {
+        soci::rowset<soci::row> rs = ((*session_).prepare << "SELECT seq, depends_on_rule_id "
+                                                             "FROM rule_id_dependencies WHERE root_rule_id = :id",
+                                      soci::use(root.id));
+        for (auto& row : rs) {
+            dependencyIds[row.get<int>(0)] = row.get<int>(1);
+        }
+    }
+    if (const auto it = dependencyIds.find(-1); it != dependencyIds.end()) {
+        root.dependsOnRuleId = it->second;
+    }
+
     soci::rowset<soci::row> rs =
         ((*session_).prepare << "SELECT id, name, expression, action, description, is_active, priority, timeout_ms, "
                                 "cache_duration_ms, depends_on_rule_name, seq, parent_seq "
@@ -160,6 +213,9 @@ void DbRuleRepository::loadChildren(Rule& root) {
         auto child = std::make_shared<Rule>(rowToRule(row));
         const int parentSeq = row.get<int>(11);
         bySeq[row.get<int>(10)] = child;
+        if (const auto it = dependencyIds.find(row.get<int>(10)); it != dependencyIds.end()) {
+            child->dependsOnRuleId = it->second;
+        }
         if (parentSeq < 0) {
             root.childRules.push_back(child);
         } else if (auto parent = bySeq.find(parentSeq); parent != bySeq.end()) {
@@ -203,8 +259,14 @@ void DbRuleRepository::updateRule(const Rule& rule) {
 }
 
 std::optional<Rule> DbRuleRepository::findById(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
+    ReadTransaction transaction(*session_);
+    auto rule = findInTransaction(id);
+    transaction.finish();
+    return rule;
+}
 
+std::optional<Rule> DbRuleRepository::findInTransaction(int id) {
     std::optional<Rule> rule;
     {
         soci::rowset<soci::row> rs =
@@ -227,13 +289,14 @@ std::optional<Rule> DbRuleRepository::findById(int id) {
 }
 
 std::vector<Rule> DbRuleRepository::findAll() {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
+    ReadTransaction transaction(*session_);
 
     std::vector<Rule> rules;
     {
         soci::rowset<soci::row> rs =
             ((*session_).prepare << "SELECT id, name, expression, action, description, is_active, priority, "
-                                    "timeout_ms, cache_duration_ms, depends_on_rule_name FROM rules");
+                                    "timeout_ms, cache_duration_ms, depends_on_rule_name FROM rules ORDER BY id");
 
         for (auto& row : rs) {
             rules.push_back(rowToRule(row));
@@ -242,20 +305,22 @@ std::vector<Rule> DbRuleRepository::findAll() {
     for (auto& rule : rules) {
         loadChildren(rule);
     }
+    transaction.finish();
     return rules;
 }
 
 void DbRuleRepository::remove(int id) {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     soci::transaction tr(*session_);
     *session_ << "DELETE FROM rule_children WHERE root_rule_id = :id", soci::use(id);
+    *session_ << "DELETE FROM rule_id_dependencies WHERE root_rule_id = :id", soci::use(id);
     *session_ << "DELETE FROM rules WHERE id = :id", soci::use(id);
     tr.commit();
 }
 
 bool DbRuleRepository::exists(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     int count = 0;
     *session_ << "SELECT COUNT(*) FROM rules WHERE id = :id", soci::into(count), soci::use(id);
@@ -263,7 +328,7 @@ bool DbRuleRepository::exists(int id) {
 }
 
 size_t DbRuleRepository::count() {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     size_t count = 0;
     *session_ << "SELECT COUNT(*) FROM rules", soci::into(count);
@@ -271,10 +336,11 @@ size_t DbRuleRepository::count() {
 }
 
 void DbRuleRepository::clear() {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     *session_ << "DELETE FROM rule_parameters";
     *session_ << "DELETE FROM rule_children";
+    *session_ << "DELETE FROM rule_id_dependencies";
     *session_ << "DELETE FROM rules";
 }
 
@@ -318,6 +384,9 @@ DbWorkflowRepository::DbWorkflowRepository(std::shared_ptr<soci::session> sessio
 }
 
 void DbWorkflowRepository::createSchema() {
+    // Its tables refer to those of the rules.
+    DbRuleRepository{session_, DbRuleRepository::ExistingSchema{}}.createSchema();
+
     *session_ << "CREATE TABLE IF NOT EXISTS workflows ("
                  "  id INTEGER PRIMARY KEY,"
                  "  name TEXT,"
@@ -336,10 +405,9 @@ void DbWorkflowRepository::createSchema() {
 }
 
 void DbWorkflowRepository::save(const Workflow& workflow) {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
 
-    // Creates the rule tables if needed; not part of the transaction below.
-    DbRuleRepository ruleRepo(session_);
+    DbRuleRepository ruleRepo(session_, DbRuleRepository::ExistingSchema{});
 
     soci::transaction tr(*session_);
 
@@ -366,104 +434,116 @@ void DbWorkflowRepository::save(const Workflow& workflow) {
         // Save the rule itself too. Storing only the link meant that a rule
         // nobody had saved separately was missing after loading.
         ruleRepo.saveInTransaction(*rule);
+        const int position = static_cast<int>(i);
         *session_ << "INSERT INTO workflow_rules (workflow_id, rule_id, rule_order) "
                      "VALUES (:wid, :rid, :rorder)",
-            soci::use(workflow.id), soci::use(rule->id), soci::use(static_cast<int>(i));
+            soci::use(workflow.id), soci::use(rule->id), soci::use(position);
     }
 
     tr.commit();
 }
 
 std::optional<Workflow> DbWorkflowRepository::findById(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
-    return findByIdLocked(id);
+    const std::lock_guard<std::mutex> lock(mutex_);
+    ReadTransaction transaction(*session_);
+    auto workflow = findInTransaction(id);
+    transaction.finish();
+    return workflow;
 }
 
-// Caller must already hold mutex_ (shared or exclusive).
-std::optional<Workflow> DbWorkflowRepository::findByIdLocked(int id) {
-    soci::rowset<soci::row> rs =
-        ((*session_).prepare << "SELECT id, name, description, is_active FROM workflows WHERE id = :id", soci::use(id));
-
-    auto outerIt = rs.begin();
-    auto outerEnd = rs.end();
-    if (outerIt != outerEnd) {
-        auto& row = *outerIt;
-        Workflow wf;
-        wf.id = row.get<int>(0);
-        wf.name = row.get<std::string>(1, "");
-        wf.description = row.get<std::string>(2, "");
-        DbBool isActive;
-        isActive = row.get<int>(3) != 0;
-        wf.isActive = isActive;
-
-        DbRuleRepository ruleRepo(session_);
-        {
-            soci::rowset<soci::row> ruleRs =
-                ((*session_).prepare
-                     << "SELECT r.id, r.name, r.expression, r.action, r.description, r.is_active, r.priority, "
-                        "       r.timeout_ms, r.cache_duration_ms, r.depends_on_rule_name "
-                        "FROM rules r "
-                        "JOIN workflow_rules wr ON wr.rule_id = r.id "
-                        "WHERE wr.workflow_id = :wid "
-                        "ORDER BY wr.rule_order",
-                 soci::use(id));
-
-            auto it = ruleRs.begin();
-            auto end = ruleRs.end();
-            for (; it != end; ++it) {
-                wf.rules.push_back(std::make_shared<Rule>(ruleRepo.rowToRule(*it)));
-            }
+std::optional<Workflow> DbWorkflowRepository::findByName(const std::string& name) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    ReadTransaction transaction(*session_);
+    std::vector<int> ids;
+    {
+        soci::rowset<soci::row> rs =
+            ((*session_).prepare << "SELECT id FROM workflows WHERE name = :name", soci::use(name));
+        for (auto& row : rs) {
+            ids.push_back(row.get<int>(0));
         }
-        for (const auto& rule : wf.rules) {
-            ruleRepo.loadChildren(*rule);
-            for (const auto& child : rule->childRules) {
-                child->parentRule = rule;
-            }
-        }
-
-        return wf;
     }
-    return std::nullopt;
+    if (ids.size() > 1) {
+        throw RuleException("Several workflows are named '" + name + "'");
+    }
+    auto workflow = ids.empty() ? std::nullopt : findInTransaction(ids.front());
+    transaction.finish();
+    return workflow;
+}
+
+std::optional<Workflow> DbWorkflowRepository::findInTransaction(int id) {
+    Workflow workflow;
+    {
+        soci::rowset<soci::row> rs =
+            ((*session_).prepare << "SELECT id, name, description, is_active FROM workflows WHERE id = :id",
+             soci::use(id));
+        auto it = rs.begin();
+        auto end = rs.end();
+        if (it == end) {
+            return std::nullopt;
+        }
+        workflow.id = it->get<int>(0);
+        workflow.name = it->get<std::string>(1, "");
+        workflow.description = it->get<std::string>(2, "");
+        workflow.isActive = it->get<int>(3, 1) != 0;
+    }
+    {
+        soci::rowset<soci::row> rs =
+            ((*session_).prepare
+                 << "SELECT r.id, r.name, r.expression, r.action, r.description, r.is_active, r.priority, "
+                    "       r.timeout_ms, r.cache_duration_ms, r.depends_on_rule_name "
+                    "FROM rules r "
+                    "JOIN workflow_rules wr ON wr.rule_id = r.id "
+                    "WHERE wr.workflow_id = :wid "
+                    "ORDER BY wr.rule_order",
+             soci::use(id));
+        for (auto& row : rs) {
+            workflow.rules.push_back(std::make_shared<Rule>(DbRuleRepository::rowToRule(row)));
+        }
+    }
+    DbRuleRepository ruleRepo(session_, DbRuleRepository::ExistingSchema{});
+    for (const auto& rule : workflow.rules) {
+        ruleRepo.loadChildren(*rule);
+        for (const auto& child : rule->childRules) {
+            child->parentRule = rule;
+        }
+    }
+    return workflow;
 }
 
 std::vector<Workflow> DbWorkflowRepository::findAll() {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
+    ReadTransaction transaction(*session_);
 
-    std::vector<Workflow> workflows;
-
-    // Read every id first, then close the rowset. Two reasons:
-    //  1. findByIdLocked() must be used instead of findById(): re-acquiring a
-    //     shared_mutex that this thread already holds is undefined behaviour
-    //     and deadlocks on writer-preferring implementations.
-    //  2. Issuing new queries while a rowset is still open on the same SOCI
-    //     session is not portable across backends.
     std::vector<int> ids;
     {
-        soci::rowset<soci::row> rs = ((*session_).prepare << "SELECT id FROM workflows");
+        soci::rowset<soci::row> rs = ((*session_).prepare << "SELECT id FROM workflows ORDER BY id");
         for (auto& row : rs) {
             ids.push_back(row.get<int>(0));
         }
     }
 
+    std::vector<Workflow> workflows;
     workflows.reserve(ids.size());
-    for (int wid : ids) {
-        auto wf = findByIdLocked(wid);
-        if (wf.has_value()) {
-            workflows.push_back(std::move(wf.value()));
+    for (const int id : ids) {
+        if (auto workflow = findInTransaction(id)) {
+            workflows.push_back(*std::move(workflow));
         }
     }
+    transaction.finish();
     return workflows;
 }
 
 void DbWorkflowRepository::remove(int id) {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
 
+    soci::transaction transaction(*session_);
     *session_ << "DELETE FROM workflow_rules WHERE workflow_id = :id", soci::use(id);
     *session_ << "DELETE FROM workflows WHERE id = :id", soci::use(id);
+    transaction.commit();
 }
 
 bool DbWorkflowRepository::exists(int id) {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     int count = 0;
     *session_ << "SELECT COUNT(*) FROM workflows WHERE id = :id", soci::into(count), soci::use(id);
@@ -471,7 +551,7 @@ bool DbWorkflowRepository::exists(int id) {
 }
 
 size_t DbWorkflowRepository::count() {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     size_t count = 0;
     *session_ << "SELECT COUNT(*) FROM workflows", soci::into(count);
@@ -479,14 +559,14 @@ size_t DbWorkflowRepository::count() {
 }
 
 void DbWorkflowRepository::clear() {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     *session_ << "DELETE FROM workflow_rules";
     *session_ << "DELETE FROM workflows";
 }
 
 // ============================================================================
-// DbVersionRepository (stub — requires schema alignment with RuleVersion)
+// DbVersionRepository
 // ============================================================================
 
 DbVersionRepository::DbVersionRepository(std::shared_ptr<soci::session> session) : session_(std::move(session)) {
@@ -494,6 +574,8 @@ DbVersionRepository::DbVersionRepository(std::shared_ptr<soci::session> session)
 }
 
 void DbVersionRepository::createSchema() {
+    DbRuleRepository{session_, DbRuleRepository::ExistingSchema{}}.createSchema();
+
     *session_ << "CREATE TABLE IF NOT EXISTS rule_versions ("
                  "  version_id VARCHAR(255),"
                  "  rule_id INTEGER,"
@@ -507,11 +589,37 @@ void DbVersionRepository::createSchema() {
                  "  parent_version_id VARCHAR(255),"
                  "  PRIMARY KEY (version_id, rule_id)"
                  ")";
+
+    // The whole rule of a version, with its child rules. In a table of its own so that
+    // existing databases need no migration. The rule itself has seq 0 and parent_seq -1;
+    // version_no counts the versions of a rule.
+    *session_ << "CREATE TABLE IF NOT EXISTS rule_version_rules ("
+                 "  version_id VARCHAR(255) NOT NULL,"
+                 "  rule_id INTEGER NOT NULL,"
+                 "  seq INT NOT NULL,"
+                 "  parent_seq INT NOT NULL,"
+                 "  version_no INT NOT NULL,"
+                 "  id INT,"
+                 "  name TEXT,"
+                 "  expression TEXT NOT NULL,"
+                 "  action TEXT,"
+                 "  description TEXT,"
+                 "  is_active BOOLEAN DEFAULT TRUE,"
+                 "  priority INT DEFAULT 0,"
+                 "  timeout_ms INT,"
+                 "  cache_duration_ms INT,"
+                 "  depends_on_rule_name VARCHAR(255),"
+                 "  depends_on_rule_id INT,"
+                 "  PRIMARY KEY (version_id, rule_id, seq)"
+                 ")";
 }
 
 void DbVersionRepository::saveVersion(const RuleVersion& version, int ruleId) {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
+    insertVersion(version, ruleId);
+}
 
+void DbVersionRepository::insertVersion(const RuleVersion& version, int ruleId) {
     DbBool isActive = version.isActive;
     // Keep the version's own time. The column default would replace it with the
     // time of saving. A version without a time counts as created now.
@@ -526,14 +634,143 @@ void DbVersionRepository::saveVersion(const RuleVersion& version, int ruleId) {
         soci::use(version.changeSummary), soci::use(version.parentVersionId);
 }
 
-std::vector<RuleVersion> DbVersionRepository::findVersionsForRule(int ruleId) {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+std::string DbVersionRepository::saveRule(const Rule& rule, const std::string& author,
+                                          const std::string& changeSummary) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    soci::transaction transaction(*session_);
+    DbRuleRepository rules(session_, DbRuleRepository::ExistingSchema{});
 
+    if (selectVersions(rule.id).empty()) {
+        if (const auto original = rules.findInTransaction(rule.id)) {
+            record(*original, "", "Before the first recorded change");
+        }
+    }
+    rules.saveInTransaction(rule);
+    const std::string versionId = record(rule, author, changeSummary);
+    transaction.commit();
+    return versionId;
+}
+
+Rule DbVersionRepository::restoreVersion(int ruleId, const std::string& versionId, const std::string& author) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    soci::transaction transaction(*session_);
+    DbRuleRepository rules(session_, DbRuleRepository::ExistingSchema{});
+
+    const auto versions = selectVersions(ruleId);
+    const auto version =
+        std::find_if(versions.begin(), versions.end(), [&](const auto& v) { return v.versionId == versionId; });
+    if (version == versions.end()) {
+        throw RuleException("Rule " + std::to_string(ruleId) + " has no version '" + versionId + "'");
+    }
+    auto rule = loadTree(ruleId, versionId);
+    if (!rule.has_value()) {
+        rule = rules.findInTransaction(ruleId).value_or(Rule{});
+        rule->id = ruleId;
+        rule->expression = version->expression;
+        rule->action = version->action;
+        rule->priority = version->priority;
+        rule->isActive = version->isActive;
+    }
+    rules.saveInTransaction(*rule);
+    record(*rule, author, "Restored " + versionId);
+    transaction.commit();
+    return *std::move(rule);
+}
+
+std::string DbVersionRepository::record(const Rule& rule, const std::string& author, const std::string& changeSummary) {
+    const auto versions = selectVersions(rule.id);
+    int number = 0;
+    *session_ << "SELECT COALESCE(MAX(version_no), 0) FROM rule_version_rules WHERE rule_id = :id", soci::into(number),
+        soci::use(rule.id);
+
+    RuleVersion version;
+    do { // saveVersion() may have used the name
+        version.versionId = "v" + std::to_string(++number);
+    } while (std::any_of(versions.begin(), versions.end(),
+                         [&](const auto& other) { return other.versionId == version.versionId; }));
+    version.expression = rule.expression;
+    version.action = rule.action;
+    version.priority = rule.priority;
+    version.isActive = rule.isActive;
+    version.author = author;
+    version.changeSummary = changeSummary;
+    version.parentVersionId = versions.empty() ? "" : versions.front().versionId;
+    insertVersion(version, rule.id);
+    int seq = 0;
+    insertTree(version.versionId, rule.id, number, rule, -1, seq, 0);
+    return version.versionId;
+}
+
+void DbVersionRepository::insertTree(const std::string& versionId, int ruleId, int number, const Rule& rule,
+                                     int parentSeq, int& seq, int depth) {
+    if (depth > detail::kMaxRuleNestingDepth) {
+        throw RuleException("Rule nesting exceeds the maximum supported depth of "
+                            + std::to_string(detail::kMaxRuleNestingDepth));
+    }
+    const int ownSeq = seq++;
+    const int timeoutMs = rule.timeout.has_value() ? static_cast<int>(rule.timeout->count()) : -1;
+    const int cacheMs = rule.cacheDuration.has_value() ? static_cast<int>(rule.cacheDuration->count()) : -1;
+    const std::string dependsOn = rule.dependsOnRuleName.value_or("");
+    int dependsOnId = rule.dependsOnRuleId.value_or(0);
+    soci::indicator hasDependencyId = rule.dependsOnRuleId.has_value() ? soci::i_ok : soci::i_null;
+    const DbBool isActive = rule.isActive;
+
+    *session_ << "INSERT INTO rule_version_rules (version_id, rule_id, seq, parent_seq, version_no, id, name, "
+                 "expression, action, description, is_active, priority, timeout_ms, cache_duration_ms, "
+                 "depends_on_rule_name, depends_on_rule_id) "
+                 "VALUES (:vid, :rid, :seq, :parent, :number, :id, :name, :expr, :act, :desc, :active, :prio, "
+                 ":timeout, :cache, :dep, :depid)",
+        soci::use(versionId), soci::use(ruleId), soci::use(ownSeq), soci::use(parentSeq), soci::use(number),
+        soci::use(rule.id), soci::use(rule.name), soci::use(rule.expression), soci::use(rule.action),
+        soci::use(rule.description), soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs),
+        soci::use(cacheMs), soci::use(dependsOn), soci::use(dependsOnId, hasDependencyId);
+
+    for (const auto& child : rule.childRules) {
+        if (child) {
+            insertTree(versionId, ruleId, number, *child, ownSeq, seq, depth + 1);
+        }
+    }
+}
+
+std::optional<Rule> DbVersionRepository::loadTree(int ruleId, const std::string& versionId) {
+    soci::rowset<soci::row> rs =
+        ((*session_).prepare << "SELECT id, name, expression, action, description, is_active, priority, timeout_ms, "
+                                "cache_duration_ms, depends_on_rule_name, seq, parent_seq, depends_on_rule_id "
+                                "FROM rule_version_rules WHERE rule_id = :rid AND version_id = :vid ORDER BY seq",
+         soci::use(ruleId), soci::use(versionId));
+
+    // Parents come before their children.
+    std::unordered_map<int, std::shared_ptr<Rule>> bySeq;
+    for (auto& row : rs) {
+        auto rule = std::make_shared<Rule>(DbRuleRepository::rowToRule(row));
+        if (row.get_indicator(12) != soci::i_null) {
+            rule->dependsOnRuleId = row.get<int>(12);
+        }
+        bySeq[row.get<int>(10)] = rule;
+        if (const auto parent = bySeq.find(row.get<int>(11)); parent != bySeq.end()) {
+            parent->second->childRules.push_back(rule);
+        }
+    }
+    const auto root = bySeq.find(0);
+    return root == bySeq.end() ? std::nullopt : std::optional(*root->second);
+}
+
+std::vector<RuleVersion> DbVersionRepository::findVersionsForRule(int ruleId) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return selectVersions(ruleId);
+}
+
+/// Newest first. The number decides between versions of the same second; those from
+/// saveVersion() have none.
+std::vector<RuleVersion> DbVersionRepository::selectVersions(int ruleId) {
     std::vector<RuleVersion> versions;
     soci::rowset<soci::row> rs =
-        ((*session_).prepare << "SELECT version_id, expression, action, priority, is_active, created_at, author, "
-                                "change_summary, parent_version_id "
-                                "FROM rule_versions WHERE rule_id = :rid ORDER BY created_at DESC",
+        ((*session_).prepare << "SELECT v.version_id, v.expression, v.action, v.priority, v.is_active, v.created_at, "
+                                "v.author, v.change_summary, v.parent_version_id "
+                                "FROM rule_versions v LEFT JOIN rule_version_rules r "
+                                "ON r.version_id = v.version_id AND r.rule_id = v.rule_id AND r.seq = 0 "
+                                "WHERE v.rule_id = :rid "
+                                "ORDER BY v.created_at DESC, COALESCE(r.version_no, 0) DESC",
          soci::use(ruleId));
 
     for (auto& row : rs) {
@@ -543,7 +780,7 @@ std::vector<RuleVersion> DbVersionRepository::findVersionsForRule(int ruleId) {
 }
 
 std::optional<RuleVersion> DbVersionRepository::findVersion(int ruleId, const std::string& versionId) {
-    std::shared_lock<std::shared_mutex> lock(mutex_); // Shared lock for reading
+    const std::lock_guard<std::mutex> lock(mutex_);
 
     soci::rowset<soci::row> rs =
         ((*session_).prepare << "SELECT version_id, expression, action, priority, is_active, created_at, author, "
@@ -600,9 +837,12 @@ RuleVersion DbVersionRepository::rowToVersion(soci::row& row, int ruleId) {
 }
 
 void DbVersionRepository::removeAllVersionsForRule(int ruleId) {
-    std::unique_lock<std::shared_mutex> lock(mutex_); // Exclusive lock for writing
+    const std::lock_guard<std::mutex> lock(mutex_);
 
+    soci::transaction transaction(*session_);
     *session_ << "DELETE FROM rule_versions WHERE rule_id = :rid", soci::use(ruleId);
+    *session_ << "DELETE FROM rule_version_rules WHERE rule_id = :rid", soci::use(ruleId);
+    transaction.commit();
 }
 
 // ============================================================================
@@ -611,12 +851,23 @@ void DbVersionRepository::removeAllVersionsForRule(int ruleId) {
 
 std::shared_ptr<soci::session> DbConnectionFactory::create(const std::string& backend,
                                                            const std::string& connectionString) {
-    // Use the statically-linked SQLite3 backend factory directly when the
-    // SQLite backend is requested. This avoids relying on SOCI's dynamic
-    // backend loader, which can fail to locate the plugin DLL on Windows.
+    // Use the backends we link with directly. SOCI would look for them as separate
+    // files, which it often cannot find.
+#ifdef FASTRULES_DB_SQLITE3
     if (backend == "sqlite3") {
         return std::make_shared<soci::session>(*soci::factory_sqlite3(), connectionString);
     }
+#endif
+#ifdef FASTRULES_DB_POSTGRESQL
+    if (backend == "postgresql") {
+        return std::make_shared<soci::session>(*soci::factory_postgresql(), connectionString);
+    }
+#endif
+#ifdef FASTRULES_DB_MYSQL
+    if (backend == "mysql") {
+        return std::make_shared<soci::session>(*soci::factory_mysql(), connectionString);
+    }
+#endif
     return std::make_shared<soci::session>(backend, connectionString);
 }
 
