@@ -197,7 +197,7 @@ struct Workflow::EngineClones {
 
     /// Make an engine with all rules compiled, for the caller to use.
     /// @return nullptr if the limit is reached
-    LuaEngine* make(const std::vector<std::shared_ptr<Rule>>& rules) {
+    LuaEngine* make(const std::vector<std::shared_ptr<Rule>>& ruleList) {
         {
             const std::lock_guard<std::mutex> lock(mutex_);
             if (started_ >= limit) {
@@ -208,12 +208,13 @@ struct Workflow::EngineClones {
         // Not under the lock, so that several threads can each make their own.
         try {
             auto engine = LuaEngine::create(*configuration);
-            for (const auto& rule : rules) {
+            for (const auto& rule : ruleList) {
                 try {
                     rule->compile(*engine);
-                } catch (const RuleCompilationException&) {
+                } catch (const RuleCompilationException& e) {
                     // Changed since the workflow was compiled. Running the rule tries
                     // again and puts the error in its result, as execute() does.
+                    fastrules::logger()->debug("Rule {} not compiled into an engine clone: {}", rule->id, e.what());
                 }
             }
             const std::lock_guard<std::mutex> lock(mutex_);

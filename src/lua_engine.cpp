@@ -41,6 +41,7 @@
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
+#include "forget_mutexes.hpp"
 #include "member_uses.hpp"
 
 #include <algorithm>
@@ -420,6 +421,7 @@ LuaEngine::~LuaEngine() {
             backend_->closeCoroutine(handle);
         }
     }
+    detail::forgetMutexes(luaStateMutex_, registryMutex_);
 }
 
 LuaEngine::LuaEngine(LuaEngine&& other) noexcept

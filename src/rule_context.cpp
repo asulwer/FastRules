@@ -30,6 +30,7 @@
  */
 
 #include "fastrules/rule_context.hpp"
+#include "forget_mutexes.hpp"
 
 #include <mutex>
 #include <shared_mutex>
@@ -39,6 +40,10 @@ namespace fastrules {
 // ========================================================================
 // Copy Constructor and Assignment
 // ========================================================================
+
+RuleContext::~RuleContext() {
+    detail::forgetMutexes(mutex_);
+}
 
 RuleContext::RuleContext(const RuleContext& other) {
     const auto lock = other.lockForReading();
