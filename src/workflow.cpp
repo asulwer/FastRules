@@ -84,14 +84,21 @@ struct Workflow::ExecutionPlan {
         std::optional<int> dependsOnId;
     };
     std::vector<std::vector<std::shared_ptr<Rule>>> levels;
+    /// For each rule in the order of the levels: the place of its dependency in that
+    /// order, kNone, or kAskContext. Empty if there are no dependencies.
+    std::vector<std::size_t> dependencies;
+    static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+    static constexpr std::size_t kAskContext = static_cast<std::size_t>(-2);
     std::unordered_map<int, RuleLocation> byId; ///< Also keeps every rule alive, so that addresses stay unique
     std::unordered_map<std::string, RuleLocation> byName;
-    std::vector<Entry> entries; ///< All rules, each parent before its children
+    std::vector<Entry> entries;   ///< All rules, each parent before its children
+    bool hasDependencies = false; ///< Some rule depends on another one
 
     void add(const std::vector<std::shared_ptr<Rule>>& ruleList, const std::shared_ptr<Rule>& parent) {
         for (const auto& rule : ruleList) {
             entries.push_back({rule.get(), rule->id, rule->priority, rule->childRules.size(), rule->name,
                                rule->dependsOnRuleName, rule->dependsOnRuleId});
+            hasDependencies = hasDependencies || detail::hasDependency(*rule);
             const auto [it, inserted] = byId.try_emplace(rule->id, RuleLocation{rule, parent});
             // The same rule may be listed as a child and at the top level.
             if (!inserted && it->second.rule != rule) {
@@ -103,6 +110,32 @@ struct Workflow::ExecutionPlan {
                 named->second.ambiguous = named->second.ambiguous || (!isNew && named->second.rule != rule);
             }
             add(rule->childRules, rule);
+        }
+    }
+
+    void findDependencies() {
+        if (!hasDependencies) {
+            return;
+        }
+        std::unordered_map<const Rule*, std::size_t> places;
+        const auto placeOf = [&](const RuleLocation& location) {
+            // The context decides between several rules with this id or name.
+            const auto place = places.find(location.rule.get());
+            return location.ambiguous || location.parent || place == places.end() ? kAskContext : place->second;
+        };
+        for (const auto& level : levels) {
+            for (const auto& rule : level) {
+                std::size_t dependency = detail::hasDependency(*rule) ? kAskContext : kNone;
+                if (rule->dependsOnRuleId.value_or(0) != 0) {
+                    const auto it = byId.find(*rule->dependsOnRuleId);
+                    dependency = it == byId.end() ? kAskContext : placeOf(it->second);
+                } else if (rule->dependsOnRuleName.has_value()) {
+                    const auto it = byName.find(*rule->dependsOnRuleName);
+                    dependency = it == byName.end() ? kAskContext : placeOf(it->second);
+                }
+                places.emplace(rule.get(), dependencies.size());
+                dependencies.push_back(dependency);
+            }
         }
     }
 
@@ -121,7 +154,30 @@ struct Workflow::ExecutionPlan {
         });
     }
 
-    std::vector<std::shared_ptr<Rule>> others; ///< Rules that share an id with another one
+    /// Whether the levels are still right. Ids and names decide the order only through
+    /// dependencies, so without any there is much less to compare.
+    [[nodiscard]] bool matchesOrder(const std::vector<std::shared_ptr<Rule>>& ruleList) const {
+        std::size_t position = 0;
+        if (hasDependencies) {
+            return matches(ruleList, position) && position == entries.size();
+        }
+        if (ruleList.size() != topLevel.size()) {
+            return false;
+        }
+        return std::all_of(ruleList.begin(), ruleList.end(), [&](const auto& rule) {
+            const auto& [known, priority] = topLevel[position++];
+            return known == rule.get() && priority == rule->priority && isIndependent(*rule);
+        });
+    }
+
+    [[nodiscard]] static bool isIndependent(const Rule& rule) {
+        return !detail::hasDependency(rule)
+               && std::all_of(rule.childRules.begin(), rule.childRules.end(),
+                              [](const auto& child) { return isIndependent(*child); });
+    }
+
+    std::vector<std::pair<const Rule*, int>> topLevel; ///< The top-level rules and their priorities
+    std::vector<std::shared_ptr<Rule>> others;         ///< Rules that share an id with another one
 };
 
 struct Workflow::PlanCache {
@@ -473,44 +529,69 @@ bool Workflow::isCompiled() const noexcept {
 
 std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
                                           const std::stop_token& stopToken) {
-    auto log = fastrules::logger();
+    const detail::RunLog log;
     if (!isActive) {
-        log->debug("Workflow {} inactive - skipped", id);
+        log.logger->debug("Workflow {} inactive - skipped", id);
         return {};
     }
     if (!compiled_) {
         compile(engine);
     }
 
-    std::string workflowName = !name.empty() ? name : (!description.empty() ? description : std::to_string(id));
-    log->debug("Executing workflow {}", workflowName);
+    std::string workflowName;
+    if (log.info || log.debug) {
+        workflowName = !name.empty() ? name : (!description.empty() ? description : std::to_string(id));
+        log.logger->debug("Executing workflow {}", workflowName);
+    }
 
     RuleContext context;
     std::vector<RuleResult> results;
     results.reserve(rules.size());
-    context.follow(results);
+    std::size_t finishedCount = 0;
+    context.follow(results, finishedCount);
     const LuaEngine::ParameterScope scope(engine, parameters, context);
 
     const auto plan = currentPlan();
-    log->info("Executing {} rules in workflow {}", rules.size(), workflowName);
+    if (log.info) {
+        log.logger->info("Executing {} rules in workflow {}", rules.size(), workflowName);
+    }
 
+    std::vector<bool> succeeded(plan->dependencies.size(), false); // in the order of the levels
+    std::size_t place = 0;
     for (const auto& level : plan->levels) {
         for (const auto& rule : level) {
+            const std::size_t ownPlace = place++;
             // Preference: skip inactive rules entirely - no evaluation, no result
             if (!rule->isActive) {
                 continue;
             }
+            bool isDependencyMet = true;
+            if (!plan->dependencies.empty()) {
+                const std::size_t dependency = plan->dependencies[ownPlace];
+                if (dependency == ExecutionPlan::kAskContext) {
+                    isDependencyMet = detail::hasDependencySucceeded(*rule, context);
+                } else if (dependency != ExecutionPlan::kNone) {
+                    isDependencyMet = succeeded[dependency];
+                }
+            }
             // Preference: workflow is a holder for all rules, return only parent
             // results. Child results are inside the result of their parent.
-            if (auto skipped = detail::resultWithoutRunning(*rule, context, stopToken)) {
-                results.push_back(*std::move(skipped));
+            RuleResult& result = results.emplace_back();
+            if (auto skipped = detail::resultWithoutRunning(*rule, isDependencyMet, stopToken)) {
+                result = *std::move(skipped);
             } else {
-                results.push_back(rule->run(engine, context, parameters, stopToken, false));
+                rule->run(engine, context, parameters, stopToken, false, log, result);
+            }
+            finishedCount = results.size();
+            if (!succeeded.empty()) {
+                succeeded[ownPlace] = result.isSuccess();
             }
         }
     }
 
-    log->info("Workflow {} executed - {} results", workflowName, results.size());
+    if (log.info) {
+        log.logger->info("Workflow {} executed - {} results", workflowName, results.size());
+    }
     return results;
 }
 
@@ -627,7 +708,7 @@ RuleResult Workflow::executeRule(LuaEngine& engine, int ruleId, const std::vecto
     if (!compiled_) {
         compile(engine);
     }
-    const auto plan = currentPlan();
+    const auto plan = currentPlan(true);
     const auto entry = plan->byId.find(ruleId);
     return executeLocated(engine, entry == plan->byId.end() ? nullptr : &entry->second,
                           "with id " + std::to_string(ruleId), parameters, stopToken);
@@ -638,7 +719,7 @@ RuleResult Workflow::executeRule(LuaEngine& engine, const std::string& ruleName,
     if (!compiled_) {
         compile(engine);
     }
-    const auto plan = currentPlan();
+    const auto plan = currentPlan(true);
     const auto entry = plan->byName.find(ruleName);
     return executeLocated(engine, entry == plan->byName.end() ? nullptr : &entry->second, "named '" + ruleName + "'",
                           parameters, stopToken);
@@ -1001,19 +1082,25 @@ std::shared_ptr<Workflow::PlanCache> Workflow::makePlanCache() {
     return std::make_shared<PlanCache>();
 }
 
-std::shared_ptr<const Workflow::ExecutionPlan> Workflow::currentPlan() const {
+std::shared_ptr<const Workflow::ExecutionPlan> Workflow::currentPlan(bool findsRules) const {
     std::shared_ptr<const ExecutionPlan> plan;
     if (planCache_) { // null only after the workflow was moved from
         const std::lock_guard<std::mutex> lock(planCache_->mutex);
         plan = planCache_->plan;
     }
     std::size_t position = 0;
-    if (plan && plan->matches(rules, position) && position == plan->entries.size()) {
+    if (plan
+        && (findsRules ? plan->matches(rules, position) && position == plan->entries.size()
+                       : plan->matchesOrder(rules))) {
         return plan;
     }
     auto next = std::make_shared<ExecutionPlan>();
     next->add(rules, nullptr);
+    for (const auto& rule : rules) {
+        next->topLevel.emplace_back(rule.get(), rule->priority);
+    }
     next->levels = computeDependencyLevels();
+    next->findDependencies();
     if (planCache_) {
         const std::lock_guard<std::mutex> lock(planCache_->mutex);
         planCache_->plan = next;

@@ -8,15 +8,18 @@ nav_order: 10
 
 ## Benchmarks
 
-Typical performance on a modern desktop (AMD Ryzen 7 / Intel i7):
+Measured on an Intel Core i9-14900HX with a Release build (MSVC), one thread, logging off:
 
 | Operation | Time |
 |-----------|------|
-| Compile expression | ~1ms |
-| Evaluate simple expression | ~10μs |
-| Evaluate with usertype | ~50μs |
-| Workflow (10 rules, sequential) | ~500μs |
-| Workflow (10 rules, parallel) | ~200μs |
+| One rule with a small expression | 1.6 μs |
+| Workflow of that rule | 2.2 μs |
+| Workflow of 10 rules, each with a small expression and action | 13 μs |
+| Workflow of 13 rules that read and set the fields of a registered object | 24 μs |
+
+A timeout or stop token makes long Lua code slower, because Lua then checks for it while
+the code runs: a loop of 200 steps takes 6.9 instead of 4.6 μs. Set a timeout only for
+rules that may need it.
 
 ## Optimization Tips
 

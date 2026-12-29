@@ -1,8 +1,12 @@
+#include "fastrules/fastrules.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
+#include <algorithm>
+#include <any>
 #include <chrono>
 #include <doctest/doctest.h>
 #include <thread>
+#include <vector>
 
 using namespace fastrules;
 
@@ -299,4 +303,58 @@ TEST_CASE("RuleResult edge cases") {
 
     auto duration = result.duration();
     CHECK(duration.count() >= 0); // Should be non-negative
+}
+
+TEST_CASE("Every result of a rule says how long it took") {
+    using namespace std::chrono_literals;
+    LuaEngine engine;
+    engine.registerAction("pause",
+                          [](const std::any&, const std::vector<std::any>&) { std::this_thread::sleep_for(5ms); });
+    const auto rule = [](int id, const char* expression, const char* action = "") {
+        return Rule::Builder(id).withExpression(expression).withAction(action).build();
+    };
+    const auto check = [](const RuleResult& result, std::chrono::nanoseconds atLeast) {
+        CAPTURE(result.ruleId);
+        CHECK(result.executedAt.time_since_epoch().count() != 0);
+        CHECK(result.duration() >= atLeast);
+        CHECK(result.duration() < 10s);
+    };
+
+    auto parent = rule(5, "true");
+    parent->childRules.push_back(rule(50, "1 > 2 or pause()"));
+    auto slow = rule(6, "true", "while true do end");
+    slow->timeout = 10ms;
+    auto dependent = rule(7, "true");
+    dependent->dependsOnRuleId = 2;
+    auto cached = rule(8, "true", "pause()");
+    cached->cacheDuration = 60000ms;
+    Workflow workflow;
+    workflow.rules = {rule(1, "true", "pause()"),
+                      rule(2, "pause() or 1 > 2"),
+                      rule(3, "1 > 2"),
+                      rule(4, "true", "pause(); error('stop')"),
+                      parent,
+                      slow,
+                      dependent,
+                      cached};
+    workflow.compile(engine);
+
+    const std::vector<std::chrono::nanoseconds> atLeast = {5ms, 5ms, 0ms, 5ms, 5ms, 10ms, 0ms, 5ms};
+    for (int run = 0; run < 2; ++run) { // the second time, one result comes from the cache
+        for (const auto& results : {workflow.execute(engine, {}), workflow.executeParallel(engine, {})}) {
+            REQUIRE(results.size() == atLeast.size());
+            for (const auto& result : results) {
+                check(result, atLeast[static_cast<std::size_t>(result.ruleId) - 1]);
+            }
+            const auto& withChild = *std::find_if(results.begin(), results.end(),
+                                                  [](const RuleResult& result) { return result.ruleId == 5; });
+            REQUIRE(withChild.childResults.size() == 1);
+            check(withChild.childResults[0], 5ms);
+        }
+    }
+
+    RuleContext context;
+    auto inactive = rule(9, "true");
+    inactive->isActive = false;
+    check(inactive->execute(engine, context, {}), 0ms);
 }

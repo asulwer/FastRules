@@ -600,6 +600,7 @@ class LuaEngine {
 
         // Guarded by the Lua mutex of the engine:
         bool isSet_ = false;              ///< The parameters are in Lua
+        bool isChanged_ = false;          ///< Lua code may have changed them since
         int depth_ = 0;                   ///< LuaEngine::runDepth_ when they were set
         ParameterScope* below_ = nullptr; ///< The previous one that is set
     };
@@ -610,6 +611,7 @@ class LuaEngine {
 
   private:
     class Run;
+    class HookScope;
 
     static thread_local ParameterScope* currentScope_; ///< The innermost one of this thread
 
@@ -681,7 +683,7 @@ class LuaEngine {
         std::shared_ptr<const ChunkInfo> info;
     };
 
-    /// @brief Map of reference IDs to compiled code
+    /// @brief Map of reference IDs to compiled code. Changed with both mutexes locked, so either is enough to read.
     std::unordered_map<int, CompiledChunk> chunks_;
 
     /// @brief Set of references that are coroutines
@@ -716,6 +718,7 @@ class LuaEngine {
 
     ParameterScope* setScope_ = nullptr; ///< The innermost one that is set; guarded by luaStateMutex_
     int runDepth_ = 0;                   ///< How much code is running, one inside another; guarded as well
+    bool isHookPaused_ = false;          ///< See HookScope; guarded as well
     bool strict_ = true;                 ///< See setStrict()
     /// Types of the parameters announced with declareParameter()
     std::unordered_map<std::string, std::type_index> declaredParameters_;

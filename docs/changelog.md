@@ -16,6 +16,12 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.28-3] - 2026-12-28
+
+Rules run about 1.3 to 2 times as fast, and `RuleResult::duration()` gives the time a rule
+took instead of a negative number. Code with its own `LuaBackend` must add
+`restoreParameters`.
+
 ## [2026.12.28-2] - 2026-12-28
 
 The same as 2026.12.28-1 with a correct version number. That release called itself

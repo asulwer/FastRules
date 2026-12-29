@@ -8,6 +8,24 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.28-3] - 2026-12-28
+
+### Changed
+- Rules run faster again: 24 instead of 37 µs for 13 rules with a registered object, 2.2
+  instead of 4.5 µs for a workflow of one small rule, and 24 instead of 47 µs for 20 rules
+  that each depend on the one before. Lua no longer checks for a timeout after every
+  instruction while a rule without a timeout or stop token runs, the expression `true` is
+  not evaluated, and results are not copied to resolve dependencies.
+- `LuaBackend` has a new function, `restoreParameters`, and `RuleContext::follow` also
+  takes the number of finished results. This matters only to code with its own backend or
+  its own version of `Workflow::execute`.
+
+### Fixed
+- `LuaEngine::releaseRef` could change the Lua state while another thread ran a rule on
+  the same engine.
+- `RuleResult::duration()` was a large negative number for every rule that ran, because
+  `completedAt` was never set.
+
 ## [2026.12.28-2] - 2026-12-28
 
 ### Fixed

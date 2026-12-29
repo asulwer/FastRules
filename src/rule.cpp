@@ -209,6 +209,25 @@ void appendSource(std::string& key, const Rule& rule) {
     key += ')';
 }
 
+/// The first compilation whose engine id is not lower.
+template<typename Compilations>
+auto findCompilation(Compilations& compilations, std::uint64_t engineId) {
+    // Usually the first: that of the application, before those of the engine pool.
+    if (!compilations.empty() && compilations.front().first == engineId) {
+        return compilations.begin();
+    }
+    return std::lower_bound(compilations.begin(), compilations.end(), engineId,
+                            [](const auto& entry, std::uint64_t id) { return entry.first < id; });
+}
+
+/// Whether an expression is just `true`, as in rules that only have an action.
+bool isLiteralTrue(std::string_view expression) {
+    constexpr std::string_view kSpaces = " \t\r\n";
+    const std::size_t first = expression.find_first_not_of(kSpaces);
+    return first != std::string_view::npos
+           && expression.substr(first, expression.find_last_not_of(kSpaces) - first + 1) == "true";
+}
+
 constexpr std::size_t kNoSibling = static_cast<std::size_t>(-1);
 
 /// Order in which to run a list of child rules, and which sibling each needs.
@@ -361,8 +380,8 @@ std::optional<std::string> Rule::buildCacheKey(const std::vector<RuleParameter>&
 
 std::optional<Rule::CompiledRefs> Rule::lookupCompilation(const LuaEngine& engine) const {
     std::shared_lock<std::shared_mutex> lock(refsMutex_);
-    auto it = engineCompilations_.find(engine.instanceId());
-    if (it == engineCompilations_.end()) {
+    const auto it = findCompilation(engineCompilations_, engine.instanceId());
+    if (it == engineCompilations_.end() || it->first != engine.instanceId()) {
         return std::nullopt;
     }
     // A resetState() on the engine throws away every compiled reference, so a
@@ -432,6 +451,7 @@ void Rule::compile(LuaEngine& engine) {
         }
         try {
             compilation.refs.expression = engine.compileExpression(expression);
+            compilation.refs.isAlwaysTrue = isLiteralTrue(expression);
         } catch (const std::exception& e) {
             throw RuleCompilationException("Rule '" + std::to_string(id)
                                            + "': Failed to compile expression\n  Expression: " + expression
@@ -466,7 +486,12 @@ void Rule::compile(LuaEngine& engine) {
 
     {
         std::lock_guard<std::shared_mutex> lock(refsMutex_);
-        engineCompilations_[engine.instanceId()] = compilation;
+        const auto it = findCompilation(engineCompilations_, engine.instanceId());
+        if (it != engineCompilations_.end() && it->first == engine.instanceId()) {
+            it->second = compilation;
+        } else {
+            engineCompilations_.emplace(it, engine.instanceId(), compilation);
+        }
     }
 
     isCompiled = true;
@@ -661,15 +686,16 @@ void Rule::setFailure(RuleResult& result, std::string message, bool wasCached) n
 
 RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
                          const std::stop_token& stopToken) {
-    return run(engine, context, parameters, stopToken, true);
+    RuleResult result;
+    run(engine, context, parameters, stopToken, true, detail::RunLog(), result);
+    return result;
 }
 
-RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-                     const std::stop_token& stopToken, bool storesResult) {
-    auto log = fastrules::logger();
-    // Asked once: even a call that logs nothing takes noticeable time here.
-    const bool logsInfo = log->should_log(spdlog::level::info) || log->should_backtrace();
-    const bool logsDebug = log->should_log(spdlog::level::debug) || log->should_backtrace();
+void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+               const std::stop_token& stopToken, bool storesResult, const detail::RunLog& runLog, RuleResult& result) {
+    const auto& log = runLog.logger;
+    const bool logsInfo = runLog.info;
+    const bool logsDebug = runLog.debug;
     const std::string idText = name.empty() ? std::to_string(id) : std::string();
     const std::string& ruleName = name.empty() ? idText : name;
     if (logsDebug) {
@@ -683,17 +709,17 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
         if (logsDebug) {
             log->debug("Rule {} inactive - skipped", ruleName);
         }
-        RuleResult skipped;
-        skipped.ruleName = name;
-        skipped.ruleId = id;
-        skipped.executedAt = std::chrono::steady_clock::now();
-        skipped.success = false;
-        skipped.skipped = true;
-        return skipped;
+        result.ruleName = name;
+        result.ruleId = id;
+        result.executedAt = std::chrono::steady_clock::now();
+        result.completedAt = result.executedAt;
+        result.skipped = true;
+        return;
     }
 
     if (stopToken.stop_requested()) {
-        return detail::skippedResult(*this, "Cancelled before the rule started", true);
+        result = detail::skippedResult(*this, "Cancelled before the rule started", true);
+        return;
     }
 
     // Look in the cache if cacheDuration is set. The key is built once, up
@@ -728,7 +754,8 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
                                                                 false);
                 // Dependent rules look the outcome up in the context.
                 publishResult(context, *this, *it->second.result, storesResult);
-                return *it->second.result;
+                result = *it->second.result;
+                return;
             }
             // Cache expired or invalidated - remove it
             if (logsDebug) {
@@ -738,7 +765,6 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
         }
     }
 
-    RuleResult result;
     result.ruleName = name; // Use human-readable name instead of ID
     result.ruleId = id;     // Set the rule ID
     const auto startTime = std::chrono::steady_clock::now();
@@ -783,7 +809,7 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
             if (logsDebug) {
                 log->debug("Executing {} child rules for rule {}", childRules.size(), ruleName);
             }
-            result.childResults = executeChildRules(engine, context, parameters, stopToken);
+            result.childResults = executeChildRules(engine, context, parameters, stopToken, runLog);
 
             if (std::any_of(result.childResults.begin(), result.childResults.end(),
                             [](const RuleResult& child) { return child.cancelled; })) {
@@ -797,16 +823,17 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
                         log->info("Child rule {} failed - parent {} aborted", childResult.ruleName, ruleName);
                     }
                     setFailure(result, "Child rule " + childResult.ruleName + " failed");
+                    result.completedAt = std::chrono::steady_clock::now();
                     storeInCache(cacheKey, result);
                     storeResult();
-                    return result;
+                    return;
                 }
             }
         }
 
         // Step 2: Evaluate parent expression (only if all children passed)
         const CompiledRefs refs = ensureCompiledFor(engine);
-        if (refs.expression.has_value()) {
+        if (refs.expression.has_value() && !refs.isAlwaysTrue) {
             if (logsDebug) {
                 log->trace("Evaluating expression for rule {}: {}", id, expression);
             }
@@ -817,9 +844,10 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
                 }
                 setFailure(result, "Expression evaluated to false");
                 result.conditionNotMet = true;
+                result.completedAt = std::chrono::steady_clock::now();
                 storeInCache(cacheKey, result);
                 storeResult();
-                return result;
+                return;
             }
         }
 
@@ -878,6 +906,7 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
     }
 
     auto endTime = std::chrono::steady_clock::now();
+    result.completedAt = endTime;
     result.metrics.evaluationCount = 1;
     result.metrics.totalExecutionTime = endTime - startTime;
     if (!result.success) {
@@ -897,13 +926,11 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
     if (!result.cancelled) {
         storeInCache(cacheKey, result);
     }
-
-    return result;
 }
 
 std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& context,
                                                 const std::vector<RuleParameter>& parameters,
-                                                const std::stop_token& stopToken) {
+                                                const std::stop_token& stopToken, const detail::RunLog& runLog) {
     // Results stay in declaration order, even when a dependency runs first.
     std::vector<RuleResult> results(childRules.size());
     const ChildPlan plan = planChildren(childRules);
@@ -923,7 +950,7 @@ std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& 
         }
 
         if (dependencyMet) {
-            result = child.execute(engine, context, parameters, stopToken);
+            child.run(engine, context, parameters, stopToken, true, runLog, result);
         } else {
             result = detail::skippedResult(child, "Dependency failed: " + detail::dependencyText(child));
         }

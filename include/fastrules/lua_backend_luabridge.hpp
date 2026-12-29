@@ -36,6 +36,7 @@ class LuaBridge3Backend : public LuaBackend {
     void beginRun() override;
     void setOptionalNames(const std::vector<std::string>& names) override;
     void endRun() override;
+    void restoreParameters() override;
     void setContextFunction(int (*getResult)(lua_State*)) override;
 
     // ── Coroutines ──────────────────────────────────────────────────────────

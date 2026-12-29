@@ -384,8 +384,10 @@ class RunningCode {
 /// A parameter that is currently set.
 struct BoundParameter {
     const std::string* name;
-    ObjectSlot* slot; ///< Null for a plain value
-    bool isUsable;
+    const std::any* value;
+    ObjectSlot* slot = nullptr;                       ///< Null for a plain value
+    std::optional<lua_Integer> number = std::nullopt; ///< The value of an enum
+    bool isUsable = true;
 };
 
 const char* describeType(const std::string_view luaType) {
@@ -452,10 +454,9 @@ int runGuarded(lua_State* L, const char* typeName, char separator, const char* m
 int readMember(lua_State* L) {
     const auto* object = static_cast<void* const*>(lua_touserdata(L, 1));
     const auto* type = static_cast<const BoundType*>(lua_touserdata(L, lua_upvalueindex(2)));
-    const char* typeName = type->descriptor.name.c_str();
     if (object == nullptr || *object == nullptr) {
         if (*type->strict) {
-            return luaL_error(L, "this %s is only available while its rule runs", typeName);
+            return luaL_error(L, "this %s is only available while its rule runs", type->descriptor.name.c_str());
         }
         lua_pushnil(L);
         return 1;
@@ -463,14 +464,14 @@ int readMember(lua_State* L) {
     lua_settop(L, 2);
     lua_pushvalue(L, 2);
     lua_rawget(L, lua_upvalueindex(1));
-    if (lua_islightuserdata(L, -1)) {
-        const auto* field = static_cast<const TypeField*>(lua_touserdata(L, -1));
-        return runGuarded(L, typeName, '.', field->name.c_str(), [&] {
+    if (const auto* field = static_cast<const TypeField*>(lua_touserdata(L, -1))) {
+        return runGuarded(L, type->descriptor.name.c_str(), '.', field->name.c_str(), [&] {
             field->push(L, static_cast<const char*>(*object) + field->offset);
             return 1;
         });
     } else if (lua_isnil(L, -1) && *type->strict) {
-        return luaL_error(L, "%s has no field or method '%s'", typeName, luaL_tolstring(L, 2, nullptr));
+        return luaL_error(L, "%s has no field or method '%s'", type->descriptor.name.c_str(),
+                          luaL_tolstring(L, 2, nullptr));
     }
     return 1; // the field, a method, or nil
 }
@@ -806,6 +807,21 @@ void LuaBridge3Backend::endRun() {
             *parameter.slot->objects[--parameter.slot->used].object = nullptr;
         }
         pImpl_->parameters_.pop_back();
+    }
+}
+
+void LuaBridge3Backend::restoreParameters() {
+    lua_State* L = pImpl_->L;
+    for (std::size_t i = pImpl_->runs_.back().firstParameter; i < pImpl_->parameters_.size(); ++i) {
+        const BoundParameter& parameter = pImpl_->parameters_[i];
+        if (parameter.slot != nullptr) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, parameter.slot->objects[parameter.slot->used - 1].ref);
+        } else if (parameter.number.has_value()) {
+            lua_pushinteger(L, *parameter.number);
+        } else {
+            pushAny(L, *parameter.value);
+        }
+        lua_setglobal(L, parameter.name->c_str());
     }
 }
 
@@ -1302,7 +1318,7 @@ static std::optional<lua_Integer> enumValue(const std::any& value, const std::op
 void LuaBridge3Backend::setParameter(const std::string& name, const std::any& value,
                                      const std::optional<std::type_index>& type, TypeRegistry* registry) {
     lua_State* L = pImpl_->L;
-    BoundParameter parameter{&name, nullptr, true};
+    BoundParameter parameter{.name = &name, .value = &value};
 
     const TypeDescriptor* descriptor = registry != nullptr && type.has_value() ? registry->find(*type) : nullptr;
     void* object = descriptor != nullptr ? descriptor->extractPointer(value) : nullptr;
@@ -1325,8 +1341,8 @@ void LuaBridge3Backend::setParameter(const std::string& name, const std::any& va
         *bound.object = object;
         lua_rawgeti(L, LUA_REGISTRYINDEX, bound.ref);
         parameter.slot = &slot;
-    } else if (const auto number = enumValue(value, type, registry)) {
-        lua_pushinteger(L, *number);
+    } else if ((parameter.number = enumValue(value, type, registry))) {
+        lua_pushinteger(L, *parameter.number);
     } else {
         // A null pointer to a registered type is simply nil.
         const bool isNullObject = descriptor != nullptr && *descriptor->pointerType == value.type();
