@@ -59,7 +59,10 @@ Fields can be whole numbers of any size, such as `int`, `short` or `int64_t`, `d
 ```cpp
 enum class Level { Normal, Special };
 
-engine.registerEnum<Level>("Level", {{"Normal", Level::Normal}, {"Special", Level::Special}});
+engine.registerEnum<Level>("Level", {
+    {"Normal", Level::Normal},
+    {"Special", Level::Special},
+});
 engine.registerType<Roll>("Roll", [](auto& reg) { reg.bind("level", &Roll::level); });
 
 // In Lua: roll.level == Level.Special
