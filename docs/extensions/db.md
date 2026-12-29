@@ -16,7 +16,7 @@ Choose the databases with `FASTRULES_DB_BACKEND`: `sqlite3` (the default), `post
 
 **Ubuntu**, PostgreSQL alone:
 ```bash
-sudo apt install liblua5.4-dev libspdlog-dev libsoci-dev libpq-dev
+sudo apt install liblua5.4-dev libspdlog-dev libsoci-dev libpq-dev libboost-dev
 cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=postgresql
 ```
 

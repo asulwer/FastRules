@@ -80,14 +80,14 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        options: --health-cmd "pg_isready -U fastrules" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
           sudo apt update
-          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev libsoci-dev libpq-dev
+          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev libsoci-dev libpq-dev libboost-dev
 
       - name: Configure
         run: |
