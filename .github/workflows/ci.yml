@@ -24,6 +24,21 @@ jobs:
       - name: Setup MSVC
         uses: microsoft/setup-msbuild@v2
 
+      # Building the libraries takes longer than building FastRules, so keep them. The
+      # image is in the key because a new compiler builds all of them again. vcpkg
+      # itself checks for each library whether a kept one still fits.
+      - name: Get the image version
+        id: image
+        run: echo "version=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Keep built libraries
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-windows-${{ matrix.lua-backend }}-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-windows-${{ matrix.lua-backend }}-
+
       # No separate `vcpkg install` step: the vcpkg toolchain performs the
       # manifest install during configure, and only then does it know which
       # optional features to pull in. Running it beforehand installed just the
@@ -42,7 +57,12 @@ jobs:
         run: |
           cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
 
+      # /MP compiles the files of one project at the same time. Not --parallel, which
+      # builds several projects at once: the extension examples all copy files into one
+      # folder and then fail at random.
       - name: Build
+        env:
+          CL: /MP
         run: cmake --build build --config Release
 
   build-ubuntu:
