@@ -547,8 +547,7 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
     RuleContext context;
     std::vector<RuleResult> results;
     results.reserve(rules.size());
-    std::size_t finishedCount = 0;
-    context.follow(results, finishedCount);
+    context.follow(results);
     const LuaEngine::ParameterScope scope(engine, parameters, context);
 
     const auto plan = currentPlan();
@@ -582,7 +581,7 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
             } else {
                 rule->run(engine, context, parameters, stopToken, false, log, result);
             }
-            finishedCount = results.size();
+            context.markFinished(results.size());
             if (!succeeded.empty()) {
                 succeeded[ownPlace] = result.isSuccess();
             }

@@ -58,6 +58,7 @@ RuleContext& RuleContext::operator=(const RuleContext& other) {
 
         maps_ = other.maps_ ? std::make_unique<Maps>(*other.maps_) : nullptr;
         followed_ = nullptr;
+        finishedCount_ = 0;
         followedCount_ = 0;
         lastError_ = other.lastError_;
     }
@@ -118,16 +119,17 @@ void RuleContext::markTopLevel(const RuleResult& result) {
     storeTopLevel(result);
 }
 
-void RuleContext::follow(const std::vector<RuleResult>& results, const std::size_t& finishedCount) {
+void RuleContext::follow(const std::vector<RuleResult>& results) {
     std::unique_lock lock(mutex_);
-    finishedCount_ = &finishedCount;
+    finishedCount_ = 0;
     followed_ = &results;
     followedCount_ = 0;
 }
 
 void RuleContext::catchUp() const {
     const std::vector<RuleResult>* followed = followed_;
-    for (; followed != nullptr && followedCount_ < *finishedCount_; ++followedCount_) {
+    const std::size_t finished = finishedCount_.load(std::memory_order_acquire);
+    for (; followed != nullptr && followedCount_ < finished; ++followedCount_) {
         const RuleResult& result = (*followed)[followedCount_];
         // As in Rule::resultKey()
         store(result.ruleName.empty() ? "#" + std::to_string(result.ruleId) : result.ruleName, result);

@@ -1320,6 +1320,7 @@ void LuaBridge3Backend::setParameter(const std::string& name, const std::any& va
     lua_State* L = pImpl_->L;
     BoundParameter parameter{.name = &name, .value = &value};
 
+    parameter.number = enumValue(value, type, registry);
     const TypeDescriptor* descriptor = registry != nullptr && type.has_value() ? registry->find(*type) : nullptr;
     void* object = descriptor != nullptr ? descriptor->extractPointer(value) : nullptr;
     if (object != nullptr) {
@@ -1341,7 +1342,7 @@ void LuaBridge3Backend::setParameter(const std::string& name, const std::any& va
         *bound.object = object;
         lua_rawgeti(L, LUA_REGISTRYINDEX, bound.ref);
         parameter.slot = &slot;
-    } else if ((parameter.number = enumValue(value, type, registry))) {
+    } else if (parameter.number.has_value()) {
         lua_pushinteger(L, *parameter.number);
     } else {
         // A null pointer to a registered type is simply nil.

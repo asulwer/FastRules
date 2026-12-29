@@ -134,10 +134,14 @@ class RuleContext {
      * Used by Workflow, so that results nobody asks for are not copied. The list may
      * grow, but must not be changed otherwise, and must outlive this object.
      *
-     * @param results The list; its last result may still be incomplete
-     * @param finishedCount How many of them are complete; must outlive this object too
+     * @param results The list. Results count only after markFinished().
      */
-    void follow(const std::vector<RuleResult>& results, const std::size_t& finishedCount);
+    void follow(const std::vector<RuleResult>& results);
+
+    /// @brief Tell how many results of the followed list are complete
+    void markFinished(std::size_t count) noexcept {
+        finishedCount_.store(count, std::memory_order_release);
+    }
 
     /// @brief Whether the rule with this name has run and succeeded
     [[nodiscard]] bool hasSucceeded(const std::string& ruleName) const;
@@ -274,7 +278,7 @@ class RuleContext {
     [[nodiscard]] Maps& mutableMaps() const;
 
     std::atomic<const std::vector<RuleResult>*> followed_ = nullptr; ///< See follow()
-    const std::size_t* finishedCount_ = nullptr;                     ///< How many of them are complete
+    std::atomic<std::size_t> finishedCount_ = 0;                     ///< How many of them are complete
     mutable std::size_t followedCount_ = 0;                          ///< How many of them are in the maps
 
     /// Copy the new results of the followed list. The caller holds the mutex exclusively.

@@ -16,9 +16,9 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
   that each depend on the one before. Lua no longer checks for a timeout after every
   instruction while a rule without a timeout or stop token runs, the expression `true` is
   not evaluated, and results are not copied to resolve dependencies.
-- `LuaBackend` has a new function, `restoreParameters`, and `RuleContext::follow` also
-  takes the number of finished results. This matters only to code with its own backend or
-  its own version of `Workflow::execute`.
+- `LuaBackend` has a new function, `restoreParameters`, and results of the list given to
+  `RuleContext::follow` count only after `markFinished`. This matters only to code with its
+  own backend or its own version of `Workflow::execute`.
 
 ### Fixed
 - `LuaEngine::releaseRef` could change the Lua state while another thread ran a rule on
