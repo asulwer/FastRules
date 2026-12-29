@@ -213,11 +213,16 @@ class LuaBackend {
     virtual void setStrict(bool strict) = 0;
 
     /**
-     * @brief Mark the start of rule code; unknown names are only reported while it runs
-     *
-     * @param optionalNames Names that may be missing. Must stay valid until endRun().
+     * @brief Start setting the parameters for one or more pieces of code
      */
-    virtual void beginRun(const std::vector<std::string>& optionalNames) = 0;
+    virtual void beginRun() = 0;
+
+    /**
+     * @brief Set which names the next code may use although they are missing
+     *
+     * @param names Must stay valid until the code has run
+     */
+    virtual void setOptionalNames(const std::vector<std::string>& names) = 0;
 
     /// @brief End the last beginRun() and remove the parameters set since. Lua code that
     /// kept a reference to an object parameter can no longer reach the object.

@@ -574,8 +574,51 @@ class LuaEngine {
      */
     [[nodiscard]] size_t getMemoryUsageKB();
 
+    /**
+     * @brief Keeps the parameters of several rules in Lua, so that they are set only once
+     *
+     * Used by Workflow. Rules still cannot change a parameter for the next rule: after
+     * code that might have, they are set again. That also happens after another thread
+     * used the engine in between. Must be destroyed by the thread that made it.
+     */
+    class ParameterScope {
+      public:
+        ParameterScope(LuaEngine& engine, const std::vector<RuleParameter>& parameters, RuleContext& context);
+        ~ParameterScope();
+        ParameterScope(const ParameterScope&) = delete;
+        ParameterScope& operator=(const ParameterScope&) = delete;
+        ParameterScope(ParameterScope&&) = delete;
+        ParameterScope& operator=(ParameterScope&&) = delete;
+
+      private:
+        friend class LuaEngine;
+        LuaEngine& engine_;
+        const std::vector<RuleParameter>& parameters_;
+        RuleContext& context_;
+        ParameterScope* outer_; ///< The previous one of this thread
+        bool isValid_ = false;  ///< The parameters have the right types
+
+        // Guarded by the Lua mutex of the engine:
+        bool isSet_ = false;              ///< The parameters are in Lua
+        int depth_ = 0;                   ///< LuaEngine::runDepth_ when they were set
+        ParameterScope* below_ = nullptr; ///< The previous one that is set
+    };
+
+    /// @brief Check the types of the parameters, unless the scope they belong to has done so
+    /// @throws ParameterTypeException if one has the wrong type
+    void validateParameters(const std::vector<RuleParameter>& parameters) const;
+
   private:
     class Run;
+
+    static thread_local ParameterScope* currentScope_; ///< The innermost one of this thread
+
+    /// The scope of this thread for these parameters and this context, or null.
+    [[nodiscard]] ParameterScope* findScope(const std::vector<RuleParameter>& parameters,
+                                            const RuleContext& context) const noexcept;
+    /// Take the parameters of the innermost scope that has set them out of Lua.
+    void unsetScope();
+    void setParameters(const std::vector<RuleParameter>& parameters);
 
     /// Run the code compiled as @p ref with the parameters and limits of a rule.
     /// A missed deadline is reported as RuleTimeoutException, a stop request that
@@ -628,12 +671,14 @@ class LuaEngine {
     // Internal Types
     // ========================================================================
 
+    struct ChunkInfo;
+    static std::shared_ptr<const ChunkInfo> describe(const std::string& source);
+
     struct CompiledChunk {
         std::string backendId;
         int handle = 0; ///< From LuaBackend::chunkHandle()
-        /// Names it tests for nil, which may therefore be missing. Shared, because the
-        /// code can be released while it runs.
-        std::shared_ptr<const std::vector<std::string>> optionalNames;
+        /// Shared, because the code can be released while it runs.
+        std::shared_ptr<const ChunkInfo> info;
     };
 
     /// @brief Map of reference IDs to compiled code
@@ -669,7 +714,9 @@ class LuaEngine {
     // Configuration
     // ========================================================================
 
-    bool strict_ = true; ///< See setStrict()
+    ParameterScope* setScope_ = nullptr; ///< The innermost one that is set; guarded by luaStateMutex_
+    int runDepth_ = 0;                   ///< How much code is running, one inside another; guarded as well
+    bool strict_ = true;                 ///< See setStrict()
     /// Types of the parameters announced with declareParameter()
     std::unordered_map<std::string, std::type_index> declaredParameters_;
     size_t maxExpressionLength_ = 0;         ///< Max expression length (0 = unlimited)

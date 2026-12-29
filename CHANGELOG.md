@@ -8,6 +8,12 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Changed
+- A workflow runs about twice as fast: 41 instead of 80 µs for 13 rules with a registered
+  object. It sets the parameters once instead of for every condition and action, unless a
+  rule may have changed them, and copies results only when another rule needs them.
+- `LuaBackend`: `setOptionalNames` is separate from `beginRun`.
+
 ## [2026.12.28] - 2026-12-28
 
 ### Added

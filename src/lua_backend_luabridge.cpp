@@ -357,10 +357,28 @@ struct ObjectSlot {
     std::size_t used = 0;
 };
 
-/// Compiled code that is running.
+/// A set of parameters, and the code that uses it.
 struct ActiveRun {
     std::size_t firstParameter; ///< Where its parameters start
-    const std::vector<std::string>* optionalNames;
+    const std::vector<std::string>* optionalNames = nullptr;
+};
+
+/// Counts how many pieces of code are running, one inside another.
+class RunningCode {
+  public:
+    explicit RunningCode(int& depth) : depth_(depth) {
+        ++depth_;
+    }
+    ~RunningCode() {
+        --depth_;
+    }
+    RunningCode(const RunningCode&) = delete;
+    RunningCode& operator=(const RunningCode&) = delete;
+    RunningCode(RunningCode&&) = delete;
+    RunningCode& operator=(RunningCode&&) = delete;
+
+  private:
+    int& depth_;
 };
 
 /// A parameter that is currently set.
@@ -532,6 +550,7 @@ struct LuaBridge3Backend::Impl {
     bool strict_ = true;
     std::vector<BoundParameter> parameters_; // of all runs in progress
     std::vector<ActiveRun> runs_;
+    int runningCode_ = 0; // C++ may read missing globals, but only while no rule runs
     std::unordered_map<std::string, ObjectSlot> objects_;
 
     /// Forget everything that refers to the Lua state.
@@ -720,6 +739,7 @@ int LuaBridge3Backend::chunkHandle(const std::string& id) const {
 }
 
 bool LuaBridge3Backend::evaluate(int handle) {
+    const RunningCode running(pImpl_->runningCode_);
     lua_State* L = pImpl_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
     if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
@@ -731,6 +751,7 @@ bool LuaBridge3Backend::evaluate(int handle) {
 }
 
 void LuaBridge3Backend::executeAction(int handle) {
+    const RunningCode running(pImpl_->runningCode_);
     lua_State* L = pImpl_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
     if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
@@ -742,8 +763,12 @@ void LuaBridge3Backend::setStrict(bool strict) {
     pImpl_->strict_ = strict;
 }
 
-void LuaBridge3Backend::beginRun(const std::vector<std::string>& optionalNames) {
-    pImpl_->runs_.push_back({pImpl_->parameters_.size(), &optionalNames});
+void LuaBridge3Backend::beginRun() {
+    pImpl_->runs_.push_back({pImpl_->parameters_.size()});
+}
+
+void LuaBridge3Backend::setOptionalNames(const std::vector<std::string>& names) {
+    pImpl_->runs_.back().optionalNames = &names;
 }
 
 void LuaBridge3Backend::endRun() {
@@ -777,7 +802,7 @@ void LuaBridge3Backend::setContextFunction(int (*getResult)(lua_State*)) {
 
 int LuaBridge3Backend::Impl::unknownGlobal(lua_State* L) {
     const auto* self = static_cast<const Impl*>(lua_touserdata(L, lua_upvalueindex(1)));
-    if (self->strict_ && !self->runs_.empty()) {
+    if (self->strict_ && self->runningCode_ > 0 && !self->runs_.empty()) {
         const char* name = luaL_tolstring(L, 2, nullptr);
         const ActiveRun& run = self->runs_.back();
         for (std::size_t i = run.firstParameter; i < self->parameters_.size(); ++i) {
@@ -832,6 +857,7 @@ bool LuaBridge3Backend::resumeCoroutine(void* handle) {
     }
 
     lua_State* thread = it->second;
+    const RunningCode running(pImpl_->runningCode_);
     int nresults = 0;
     int status = lua_resume(thread, pImpl_->L, 0, &nresults);
 

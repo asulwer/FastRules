@@ -805,6 +805,13 @@ class Rule {
     // Execution Helpers
     // ========================================================================
 
+    friend class Workflow;
+
+    /// execute(); @p storesResult is false if the context gets the result of this rule,
+    /// but not of its children, in another way: see RuleContext::follow().
+    RuleResult run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                   const std::stop_token& stopToken, bool storesResult);
+
     /**
      * @brief Execute all child rules
      * @param engine The LuaEngine
