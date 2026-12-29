@@ -65,7 +65,9 @@ TEST_CASE("A workflow that cannot be saved completely is not saved at all") {
     auto broken = numberedWorkflow(2);
     broken.rules.push_back(broken.rules.front()); // the same rule twice is not allowed
     CHECK_THROWS((void)repository.save(broken));
-    for (const auto& rule : repository.findById(1)->rules) {
+    const auto loaded = repository.findById(1);
+    REQUIRE(loaded->rules.size() == 5);
+    for (const auto& rule : loaded->rules) {
         CHECK(rule->expression == "1");
     }
 }
