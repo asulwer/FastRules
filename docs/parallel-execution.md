@@ -4,269 +4,123 @@ title: Parallel Execution
 nav_order: 8
 ---
 
-# Parallel Execution Architecture
+# Parallel Execution
 
-FastRules provides two distinct APIs for parallel rule execution. Understanding when to use each is important for correct and efficient code.
+`Workflow` and `AsyncWorkflow` can both run independent rules at the same time. Rules that
+depend on others wait for them, and results come back in the same order as from `execute()`.
 
-## Overview
+## Which one to use
 
-| Feature | `Workflow::executeParallel` | `AsyncWorkflow` |
-|---------|------------------------------|-----------------|
-| **Use Case** | One-shot parallel execution | Long-running, repeated async operations |
-| **Thread Pool** | Created per-execution | Persistent across executions |
-| **Engine Clones** | Persistent, made when first needed | Persistent, made by `compile()` |
-| **API Style** | Synchronous (blocking) | Asynchronous (non-blocking) |
-| **Best For** | Simple parallel workflows | High-throughput, concurrent workloads |
-| **Overhead** | Higher (setup each time) | Lower (amortized over many calls) |
+| You want to | Use |
+|---|---|
+| Run small rules | `Workflow::execute` |
+| Run slow, independent rules at the same time | `Workflow::executeParallel` |
+| Carry on while the rules run | `Workflow::executeAsync` |
+| Run one workflow from several threads of your own | `Workflow::executePooled` |
+| Choose how many threads all runs share, or run slow rules again and again | `AsyncWorkflow::executeParallelAsync` |
 
-## When to Use `executeParallel`
+Threads cost time too. For small rules that is more than they save, so measure your own
+workflow. As an example, 20 independent rules on Windows with an i9-14900HX took:
 
-Use `Workflow::executeParallel` when:
+| Method | Small rules (`age >= 18`) | Slow rules (about 3 ms each) |
+|---|---|---|
+| `execute` | 17 µs | 61 ms |
+| `executeParallel` | 170 µs | 5 ms |
+| `executeParallelAsync` | 160 µs | 4 ms |
 
-- You need to execute a workflow **once** with parallel rules
-- You want **synchronous** blocking behavior (caller waits for results)
-- You're already using `execute()` and just want parallel execution for this run
-- You don't need to execute the same workflow multiple times
+`Workflow::executeAdaptive` chooses between `execute` and `executeParallel` by the number of rules.
+
+## `Workflow::executeParallel`
 
 ```cpp
-Workflow workflow = /* ... */;
-LuaEngine engine;
+workflow.compile(engine);  // Once
 
-// Compile once
-workflow.compile(engine);
-
-// Execute in parallel - blocks until complete
-auto results = workflow.executeParallel(engine, params);
-// Results are ready here
+auto results = workflow.executeParallel(engine, params);  // Waits until all rules are done
 ```
 
-**How it works:**
-1. Creates a thread pool sized to hardware concurrency
-2. Takes a free engine clone for each rule, or makes one if there is none
-3. Compiles the rules into each new clone
-4. Executes rules in parallel across dependency levels
-5. Blocks until all rules complete
-6. Returns results (thread pool destroyed)
+How it works:
 
-## When to Use `AsyncWorkflow`
+1. Rules are grouped in levels. A level holds rules that do not depend on each other.
+2. Each rule of a level runs on a thread and an engine clone of its own, at most as many at
+   a time as the computer has threads.
+3. The next level starts when the level is done.
 
-Use `AsyncWorkflow` when:
+The threads are started for each run. The engine clones are not: the workflow makes one when
+a run finds none free, and keeps it for later runs. The first runs therefore take longer.
+Calling `executeParallel` in a loop is fine.
 
-- You need to execute workflows **repeatedly**
-- You want **asynchronous** non-blocking behavior
-- You need to integrate with async code (coroutines, futures, callbacks)
-- You want to amortize setup costs over many executions
+## `Workflow::executeAsync`
+
+This runs the workflow on another thread and returns a `std::future` at once. The rules run
+one after another on that thread.
 
 ```cpp
-// Create once - expensive setup happens here
-AsyncWorkflow async(std::move(workflow));
-async.compile(engine);  // Pre-compiles into persistent engine pool
+workflow.compile(engine);  // Required before executeAsync
 
-// Execute many times - cheap
-auto future1 = async.executeAsync(engine, params1);
-auto future2 = async.executeAsync(engine, params2);
-auto results = async.executeParallelAsync(engine, params3);  // Non-blocking
-
-// Wait for completion when needed
-async.waitForCompletion();
+auto future1 = workflow.executeAsync(engine, params1);
+auto future2 = workflow.executeAsync(engine, params2);
+// ... do other work ...
+auto results1 = future1.get();
+auto results2 = future2.get();
 ```
 
-**How it works:**
-1. Creates a **persistent** thread pool on construction
-2. Pre-compiles rules into a pool of engine clones
-3. Provides async APIs that return futures/promises
-4. Reuses thread pool and engine clones across executions
-5. Requires explicit `waitForCompletion()` or future.get()
+The workflow must outlive the future.
 
-## Detailed Comparison
+## `AsyncWorkflow::executeParallelAsync`
 
-### Setup Cost
+An `AsyncWorkflow` owns a workflow, a thread pool of a fixed size, and engine clones for
+those threads. All of its runs share them.
 
 ```cpp
-// executeParallel: Setup every time
-for (int i = 0; i < 1000; i++) {
-    workflow.executeParallel(engine, params);  // Creates thread pool each time
-}
+AsyncWorkflow async(std::move(workflow), 4);  // 4 threads
+async.compile(engine);                        // Makes the engine clones
 
-// AsyncWorkflow: Setup once
-AsyncWorkflow async(std::move(workflow));
-async.compile(engine);  // Setup once here
-for (int i = 0; i < 1000; i++) {
-    async.executeParallelAsync(engine, params);  // Reuses thread pool
-}
+auto results = async.executeParallelAsync(engine, params);  // Waits until all rules are done
 ```
 
-### Engine Clone Management
+Despite its name, `executeParallelAsync` does not return before the rules are done. There is
+nothing left to wait for afterwards, so you do not need `waitForCompletion()`. To carry on
+while the rules run, use `Workflow::executeAsync`.
 
-**executeParallel:**
-- Makes clones when a run first needs them, so the first runs take longer
-- Keeps them for later runs, at most as many as the computer has threads
-- `compile()` and `execute()` make none
+It returns `AsyncRuleResult`s, which hold the `RuleResult` in `result`.
 
-**AsyncWorkflow:**
-- Reuses engine clones from pool
-- Faster execution (no clone creation)
-- Clones are reset between uses
+## Coroutines
 
-### Thread Safety
-
-Both APIs are thread-safe:
-
-- `executeParallel`: Safe to call from multiple threads (each call creates isolated resources)
-- `AsyncWorkflow`: Safe to call from multiple threads (internal synchronization)
-
-However:
-- Don't modify the Workflow while `executeParallel` is running
-- Don't modify the AsyncWorkflow while async operations are pending
-
-## Integration with C++20 Coroutines
-
-`AsyncWorkflow` provides native coroutine support:
+`coExecuteWorkflow` runs a workflow like `AsyncWorkflow` does, and returns a task with the results:
 
 ```cpp
-// Coroutine-based execution
-Task<void> processRules(AsyncWorkflow& async) {
-    auto results = co_await async.coExecuteAsync(engine, params);
-    // Process results
-}
+auto task = coExecuteWorkflow(std::move(workflow), engine, params, 4);
+auto results = task.get();
 ```
 
-`executeParallel` is synchronous and doesn't integrate with coroutines.
+It takes over the workflow, so do not use that afterwards. The rules are done when the call
+returns. The task cannot be used with `co_await`.
 
-## Error Handling
+## Errors
 
-### executeParallel
-
-Exceptions propagate synchronously:
-
-```cpp
-try {
-    auto results = workflow.executeParallel(engine, params);
-} catch (const RuleException& e) {
-    // Handle error
-}
-```
-
-### AsyncWorkflow
-
-Exceptions are captured in futures:
+A rule that fails does not throw. Its result says what went wrong:
 
 ```cpp
-auto future = async.executeAsync(engine, params);
-try {
-    auto results = future.get();
-} catch (const RuleException& e) {
-    // Handle error
-}
-```
-
-Or in the async result wrapper:
-
-```cpp
-auto results = async.executeParallelAsync(engine, params);
-for (const auto& result : results) {
-    if (!result.isSuccess()) {
-        // Handle error from specific rule
+for (const auto& result : workflow.executeParallel(engine, params)) {
+    if (!result.isSuccess() && result.exception) {
+        std::cerr << result.ruleName << ": " << result.exception->what() << "\n";
     }
 }
 ```
 
-## Performance Guidelines
+With `executeParallelAsync`, check `isSuccess()` of the `AsyncRuleResult` and read
+`result.exception`.
 
-| Scenario | Recommendation | Reason |
-|----------|---------------|--------|
-| Single execution | `executeParallel` | Simpler API, no persistent resources |
-| High-frequency (100s/sec) | `AsyncWorkflow` | Amortized setup cost |
-| Long-running service | `AsyncWorkflow` | Persistent resources, better resource management |
-| One-shot batch job | `executeParallel` | No cleanup needed |
-| Mixed sync/async code | `AsyncWorkflow` | Consistent async interface |
+Errors in the workflow itself, such as rules that depend on each other in a circle, are
+thrown by `compile()`.
 
-## Common Mistakes
+## Thread safety
 
-### ❌ Using executeParallel in a hot loop
-
-```cpp
-// Bad: Creates/destroys thread pool every iteration
-for (const auto& request : requests) {
-    workflow.executeParallel(engine, request.params);  // Expensive!
-}
-```
-
-### ✅ Using AsyncWorkflow for repeated execution
-
-```cpp
-// Good: Amortize setup cost
-AsyncWorkflow async(std::move(workflow));
-async.compile(engine);
-for (const auto& request : requests) {
-    async.executeParallelAsync(engine, request.params);
-}
-async.waitForCompletion();
-```
-
-### ❌ Forgetting to call waitForCompletion
-
-```cpp
-// Bad: Async operations may not complete before destruction
-AsyncWorkflow async(std::move(workflow));
-async.compile(engine);
-async.executeAsync(engine, params);
-// async destroyed here - operations may be cancelled!
-```
-
-### ✅ Proper cleanup
-
-```cpp
-// Good: Wait for completion before destruction
-AsyncWorkflow async(std::move(workflow));
-async.compile(engine);
-auto future = async.executeAsync(engine, params);
-future.wait();  // or async.waitForCompletion();
-```
-
-## Migration Guide
-
-If you're using `executeParallel` and want to migrate to `AsyncWorkflow`:
-
-1. **Change construction:**
-   ```cpp
-   // Before
-   Workflow workflow = /* ... */;
-   
-   // After
-   AsyncWorkflow async(std::move(workflow));
-   ```
-
-2. **Change compilation:**
-   ```cpp
-   // Before
-   workflow.compile(engine);
-   
-   // After
-   async.compile(engine);  // Compiles into persistent pool
-   ```
-
-3. **Change execution:**
-   ```cpp
-   // Before (blocking)
-   auto results = workflow.executeParallel(engine, params);
-   
-   // After (async)
-   auto results = async.executeParallelAsync(engine, params);
-   async.waitForCompletion();
-   ```
-
-4. **Consider using futures:**
-   ```cpp
-   // For true async
-   auto future = async.executeAsync(engine, params);
-   // ... do other work ...
-   auto results = future.get();
-   ```
-
-## Summary
-
-- Use **`executeParallel`** for simple, one-off parallel execution
-- Use **`AsyncWorkflow`** for high-throughput, repeated, or async workloads
-- **Never** use `executeParallel` in a tight loop - use `AsyncWorkflow` instead
-- **Always** wait for async completion before destroying `AsyncWorkflow`
+- Compile before you run the workflow from several threads. Do not change or move it while it runs.
+- Do not use one `LuaEngine` from several threads. `executeParallel`, `executeAsync`,
+  `executePooled` and `executeParallelAsync` run the rules on clones, so several threads can
+  call them on one compiled workflow.
+- The first three share the clones of the workflow. When all of them are busy, `executePooled`
+  waits for one. In `executeParallel` a rule, and in `executeAsync` the run, fails after about
+  100 ms with "Failed to acquire engine from pool". An `AsyncWorkflow` has a clone for each of
+  its threads, so there rules wait for a free thread.

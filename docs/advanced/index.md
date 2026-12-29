@@ -38,17 +38,15 @@ auto result = engine.await(ref, params, context);
 
 ## Thread-Safe Execution
 
-For parallel execution, use `AsyncWorkflow`:
+To run slow, independent rules at the same time, use `executeParallel`:
 
 ```cpp
-fastrules::AsyncWorkflow async(engine, workflow);
-auto results = async.execute(params);
+workflow.compile(engine);
+auto results = workflow.executeParallel(engine, params);
 ```
 
-Under the hood:
-1. Builds dependency levels via topological sort
-2. Executes each level in parallel via `std::async`
-3. Each thread gets a cloned `LuaEngine` with independent state
+Rules that depend on others wait for them, and each thread uses a `LuaEngine` clone of its
+own. See [Parallel Execution](../parallel-execution.md) for the other ways.
 
 ## Custom Predicates
 
@@ -73,7 +71,7 @@ engine.state().set_function("isEven", [](int x) { return x % 2 == 0; });
 
 1. **Compile once, execute many** — Call `workflow.compile(engine)` once, then `execute()` many times
 2. **Reuse LuaEngine** — Don't recreate the engine per request
-3. **Use `AsyncWorkflow`** — Parallelize independent rules
+3. **Use `executeParallel` for slow rules** — For small rules, `execute()` is faster
 4. **Avoid large tables** — Table iteration in Lua is slower than primitives
 5. **Prefer `int` over `double`** — Integer math is faster in Lua
 

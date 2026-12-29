@@ -36,11 +36,8 @@
  * // Compile
  * async.compile(engine);
  *
- * // Execute in parallel
+ * // Execute in parallel, and wait for the results
  * auto results = async.executeParallelAsync(engine, params);
- *
- * // Wait for all pending tasks
- * async.waitForCompletion();
  * @endcode
  */
 
@@ -227,10 +224,11 @@ class AsyncWorkflow {
     // ========================================================================
 
     /**
-     * @brief Execute rules in parallel asynchronously
+     * @brief Execute rules in parallel and wait for the results
      *
      * Builds dependency levels and executes each level in parallel
-     * using the thread pool.
+     * using the thread pool. Despite its name, it returns only when all rules
+     * are done; Workflow::executeAsync() returns at once.
      *
      * @param engine The master LuaEngine
      * @param parameters Parameters to pass to rules
@@ -242,9 +240,9 @@ class AsyncWorkflow {
                                                       const std::stop_token& stopToken = {});
 
     /**
-     * @brief Wait for all pending tasks to complete
+     * @brief Does nothing at present
      *
-     * Blocks until all async tasks finish.
+     * executeParallelAsync() waits for its own tasks, so none are ever pending.
      */
     void waitForCompletion();
 

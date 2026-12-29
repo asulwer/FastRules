@@ -245,10 +245,10 @@ DbConnectionException: Could not connect to database
 // Correct: Workflow uses engine pool internally
 auto results = workflow.executeParallel(engine, params);
 
-// Correct: AsyncWorkflow for manual control
-AsyncWorkflow async(workflow, 4);  // 4 threads
+// Correct: AsyncWorkflow to choose the number of threads
+AsyncWorkflow async(std::move(workflow), 4);  // 4 threads
 async.compile(engine);
-auto results = async.executeParallelAsync(engine, params);
+auto asyncResults = async.executeParallelAsync(engine, params);
 
 // WRONG: Don't share engines across threads
 std::thread t1([&]{ workflow.execute(engine, params); });  // ❌

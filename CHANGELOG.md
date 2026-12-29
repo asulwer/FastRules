@@ -8,6 +8,8 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.29] - 2026-12-29
+
 ### Added
 - `Workflow::engineCloneCount` returns how many engine clones a workflow has made.
 - `LuaEngine::configuration` copies the types, actions and settings of an engine without
@@ -18,6 +20,15 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
   hardware thread. `executePooled`, `executeParallel` and `executeAsync` make them when
   they first need them, so their first runs take longer. A program that only calls
   `execute` loads faster and uses far less memory.
+- `AsyncWorkflow::executeParallelAsync` no longer waits for sleeping threads: 20 small rules
+  take 0.2 instead of 4.2 ms, and 20 rules of 3 ms each 3.7 instead of 14.5 ms (on Windows).
+  Its rules share one `RuleContext`, as in `executeParallel`, instead of each copying all
+  earlier results: 1,000 rules on two levels take 8 instead of 133 ms.
+  Threads of `WorkStealingThreadPool` without work now use no processor time.
+
+### Fixed
+- `WorkStealingThreadPool::enqueue` could accept a task while the pool was stopping and
+  never run it.
 
 ## [2026.12.28-3] - 2026-12-28
 
