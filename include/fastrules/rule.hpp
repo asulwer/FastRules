@@ -250,7 +250,7 @@ class Rule {
      *
      * Example actions:
      * - "log('Rule passed')" - logging
-     * - "callbacks.sendEmail(customer.email)" - calling registered callback
+     * - "sendEmail(customer.email)" - calling registered callback
      * - "context.approved = true" - setting context variable
      */
     std::string action;

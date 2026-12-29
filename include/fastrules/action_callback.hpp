@@ -7,11 +7,10 @@
  * to perform operations like sending emails, logging, or database updates.
  *
  * Registration:
- * Callbacks are registered by name. The name becomes available in Lua
- * as "callbacks.name()".
+ * Callbacks are registered by name. The name becomes a global function in Lua.
  *
  * Invocation:
- * From Lua actions: callbacks.sendEmail("user@example.com", "Hello")
+ * From Lua actions: sendEmail("user@example.com", "Hello")
  * Arguments are automatically converted from Lua to C++ types.
  *
  * Thread Safety:
@@ -90,7 +89,7 @@ class FASTRULES_API ActionCallbacks {
     /**
      * @brief Register a callback handler
      *
-     * @param name The callback name (used as callbacks.name in Lua)
+     * @param name The callback name (the name of the function in Lua)
      * @param handler The handler function
      *
      * Example:

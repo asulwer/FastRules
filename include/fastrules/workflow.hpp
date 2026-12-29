@@ -466,9 +466,8 @@ class Workflow {
      * Example:
      * @code
      * auto stream = workflow.executeStreaming(engine, params);
-     * for (auto resultOpt = stream.next(); resultOpt.has_value();
-     *      resultOpt = stream.next()) {
-     *     process(resultOpt.value());
+     * for (const auto& result : stream) {
+     *     process(result);
      * }
      * @endcode
      */

@@ -19,7 +19,7 @@ Backend-neutral storage for C++ callback handlers. Used by `LuaEngine` and bound
 using Handler = std::function<void(const std::any& target, const std::vector<std::any>& args)>;
 ```
 
-- `target` — the object being acted upon (often empty)
+- `target` — reserved, always empty when called from a rule
 - `args` — arguments passed from Lua
 
 ## Usage
@@ -34,10 +34,10 @@ engine.registerAction("sendEmail", [](const std::any&, const std::vector<std::an
 });
 ```
 
-Lua action usage:
+Rules call it by its name, like any Lua function:
 ```lua
 -- In a rule action string:
-callbacks.sendEmail("alice@example.com", "Welcome")
+sendEmail("alice@example.com", "Welcome")
 ```
 
 ## Direct Access (Advanced)
