@@ -57,12 +57,7 @@ jobs:
         run: |
           cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
 
-      # /MP compiles the files of one project at the same time. Not --parallel, which
-      # builds several projects at once: the extension examples all copy files into one
-      # folder and then fail at random.
       - name: Build
-        env:
-          CL: /MP
         run: cmake --build build --config Release
 
   build-ubuntu:
