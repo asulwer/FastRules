@@ -108,14 +108,14 @@ auto results = workflow.execute(engine, params);
 
 ## Mechanism 2: Action Callbacks (`registerAction`)
 
-Bind standalone C++ functions to a Lua `callbacks` table for use in actions.
+Make standalone C++ functions available to actions. Rules call them by name.
 
 ### What You Can Do
 
 | From Lua | C++ Required |
 |----------|-------------|
-| `callbacks.sendEmail("to", "subj", "body")` | `registerAction("sendEmail", ...)` |
-| `callbacks.logAction("rule-id", name, true)` | `registerAction("logAction", ...)` |
+| `sendEmail("to", "subj", "body")` | `registerAction("sendEmail", ...)` |
+| `logAction("rule-id", name, true)` | `registerAction("logAction", ...)` |
 
 ### C++ Function
 
@@ -130,13 +130,13 @@ void sendEmail(const std::string& to, const std::string& subject,
 
 ```cpp
 engine.registerAction("sendEmail",
-    [](fastrules::LuaRef target, const std::vector<fastrules::LuaRef>& args) {
+    [](const std::any&, const std::vector<std::any>& args) {
         // args[0] = to, args[1] = subject, args[2] = body
         if (args.size() >= 3) {
             sendEmail(
-                args[0].as<std::string>(),
-                args[1].as<std::string>(),
-                args[2].as<std::string>()
+                std::any_cast<std::string>(args[0]),
+                std::any_cast<std::string>(args[1]),
+                std::any_cast<std::string>(args[2])
             );
         }
     }
@@ -148,19 +148,20 @@ engine.registerAction("sendEmail",
 ```cpp
 rule->action = R"(
     customer.processed = true
-    callbacks.sendEmail("admin@corp.com", "Alert",
-                        "Customer " .. customer.name .. " processed")
+    sendEmail("admin@corp.com", "Alert",
+              "Customer " .. customer.name .. " processed")
 )";
 ```
 
 ### Callback Signature
 
 ```cpp
-void callback(fastrules::LuaRef target, const std::vector<fastrules::LuaRef>& args);
+void callback(const std::any& target, const std::vector<std::any>& args);
 ```
 
-- `target`: First argument from Lua (often the object the action operates on)
-- `args`: All remaining arguments as a vector
+- `target`: Reserved, always empty
+- `args`: All arguments from Lua. Numbers are `double`, text is `std::string` and
+  booleans are `bool`; anything else, such as a table or an object, is empty
 - Return values: Not supported directly; use TypeRegistry methods for value-returning functions
 
 ---
@@ -170,7 +171,7 @@ void callback(fastrules::LuaRef target, const std::vector<fastrules::LuaRef>& ar
 | | Type Registration | Action Callbacks |
 |---|---|---|
 | **What** | C++ struct fields/methods | Standalone C++ functions |
-| **Lua syntax** | `customer:method()` or `customer.field` | `callbacks.functionName(...)` |
+| **Lua syntax** | `customer:method()` or `customer.field` | `functionName(...)` |
 | **Can mutate** | Yes — direct field/method access | Yes — via arguments |
 | **Can return values** | Yes — method return values work | No — use TypeRegistry methods instead |
 | **Best for** | Domain objects (Customer, Order, etc.) | Cross-cutting concerns (logging, email, etc.) |
@@ -203,7 +204,7 @@ cmake --build build --target custom_methods_example
 |---|---|
 | `customer.Processed = true` | `customer.processed = true` |
 | `customer.IsPremium()` | `customer:isPremium()` |
-| `SendEmail(to, subject, body)` | `callbacks.sendEmail(to, subject, body)` |
+| `SendEmail(to, subject, body)` | `sendEmail(to, subject, body)` |
 | `customer.AddBalance(100)` | `customer:addBalance(100)` |
 | Compile-time type checking | Runtime via LuaBridge3 usertype |
 | ~50ms compile | ~1ms compile |

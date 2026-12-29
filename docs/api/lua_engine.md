@@ -123,7 +123,7 @@ engine.registerAction("sendEmail", [](const std::any& target, const std::vector<
     std::cout << "Emailing: " << email << "\n";
 });
 
-// In Lua action: callbacks.sendEmail("alice@example.com")
+// In Lua action: sendEmail("alice@example.com")
 ```
 
 ## Compilation

@@ -18,9 +18,9 @@ Parallel and streaming execution variants of `Workflow`.
 Process results as they arrive:
 
 ```cpp
-workflow.executeStreaming(engine, params, [](const RuleResult& r) {
+for (const auto& r : workflow.executeStreaming(engine, params)) {
     std::cout << r.ruleId << ": " << (r.isSuccess() ? "PASS" : "FAIL") << "\n";
-});
+}
 ```
 
 ## executeParallelAsync
