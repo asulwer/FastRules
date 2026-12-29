@@ -106,6 +106,7 @@ namespace fastrules {
 
 // Thread-local context for parallel execution
 thread_local RuleContext* LuaEngine::currentContext_ = nullptr;
+thread_local LuaEngine::ParameterScope* LuaEngine::currentScope_ = nullptr;
 
 namespace {
 
@@ -425,7 +426,8 @@ LuaEngine& LuaEngine::operator=(LuaEngine&& other) noexcept {
         actionCallbacks_ = std::move(other.actionCallbacks_);
         compileCount_ = other.compileCount_.load();
         generation_ = other.generation_.load();
-        scope_ = nullptr; // no workflow is running while an engine is moved
+        setScope_ = nullptr; // no code is running while an engine is moved
+        runDepth_ = 0;
         strict_ = other.strict_;
         declaredParameters_ = std::move(other.declaredParameters_);
         maxExpressionLength_ = other.maxExpressionLength_;
@@ -548,27 +550,42 @@ void LuaEngine::setParameters(const std::vector<RuleParameter>& parameters) {
 
 LuaEngine::ParameterScope::ParameterScope(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
                                           RuleContext& context)
-    : engine_(engine), parameters_(parameters), context_(context), outer_(nullptr), lock_(engine.luaStateMutex_) {
-    outer_ = engine_.scope_;
+    : engine_(engine), parameters_(parameters), context_(context), outer_(currentScope_) {
     try {
         ParameterValidator::validateTypes(parameters);
         isValid_ = true;
     } catch (const std::exception&) {
-        // Every rule reports it as its own failure.
-        isValid_ = false;
+        isValid_ = false; // every rule reports it as its own failure
     }
-    engine_.scope_ = this;
+    currentScope_ = this;
 }
 
 LuaEngine::ParameterScope::~ParameterScope() {
+    currentScope_ = outer_;
+    const std::lock_guard<std::recursive_mutex> lock(engine_.luaStateMutex_);
     if (isSet_) {
-        engine_.backend_->endRun();
+        engine_.unsetScope(); // the innermost one: see Run
     }
-    engine_.scope_ = outer_;
+}
+
+LuaEngine::ParameterScope* LuaEngine::findScope(const std::vector<RuleParameter>& parameters,
+                                                const RuleContext& context) const noexcept {
+    ParameterScope* scope = currentScope_;
+    return scope != nullptr && &scope->engine_ == this && &scope->parameters_ == &parameters
+                   && &scope->context_ == &context
+               ? scope
+               : nullptr;
+}
+
+void LuaEngine::unsetScope() {
+    backend_->endRun();
+    setScope_->isSet_ = false;
+    setScope_ = setScope_->below_;
 }
 
 void LuaEngine::validateParameters(const std::vector<RuleParameter>& parameters) const {
-    if (scope_ == nullptr || &scope_->parameters_ != &parameters || !scope_->isValid_) {
+    const ParameterScope* scope = currentScope_;
+    if (scope == nullptr || &scope->parameters_ != &parameters || !scope->isValid_) {
         ParameterValidator::validateTypes(parameters);
     }
 }
@@ -580,22 +597,32 @@ class LuaEngine::Run {
     Run(LuaEngine& engine, const ChunkInfo& chunk, const std::vector<RuleParameter>& parameters, RuleContext& context)
         : engine_(engine), scope_(engine.findScope(parameters, context)), previousContext_(currentContext_),
           keepsParameters_(scope_ != nullptr && chunk.keeps(parameters)) {
+        // Another workflow may have left its parameters between two of its rules. That
+        // is not one that is running this code from a callback: it has a lower depth.
+        while (engine.setScope_ != nullptr && engine.setScope_ != scope_
+               && engine.setScope_->depth_ == engine.runDepth_) {
+            engine.unsetScope();
+        }
         if (scope_ == nullptr || !scope_->isSet_) {
             engine.setParameters(parameters);
+            if (scope_ != nullptr) {
+                scope_->isSet_ = true;
+                scope_->depth_ = engine.runDepth_;
+                scope_->below_ = engine.setScope_;
+                engine.setScope_ = scope_;
+            }
         }
-        if (scope_ != nullptr) {
-            scope_->isSet_ = true;
-        }
+        ++engine.runDepth_;
         currentContext_ = &context;
         engine.backend_->setOptionalNames(chunk.optionalNames);
     }
 
     ~Run() {
-        if (!keepsParameters_) {
+        --engine_.runDepth_;
+        if (scope_ == nullptr) {
             engine_.backend_->endRun();
-            if (scope_ != nullptr) {
-                scope_->isSet_ = false;
-            }
+        } else if (!keepsParameters_) {
+            engine_.unsetScope();
         }
         currentContext_ = previousContext_;
     }
@@ -1147,8 +1174,8 @@ void LuaEngine::resetState() {
     backend_->collectGarbage();
     backend_->collectGarbage();
 
-    for (auto* scope = scope_; scope != nullptr; scope = scope->outer_) {
-        scope->isSet_ = false;
+    for (; setScope_ != nullptr; setScope_ = setScope_->below_) {
+        setScope_->isSet_ = false;
     }
     backend_->reset();
     backend_->openLibraries();

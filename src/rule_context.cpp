@@ -116,8 +116,9 @@ void RuleContext::follow(const std::vector<RuleResult>& results) {
 }
 
 void RuleContext::catchUp() const {
-    for (; followed_ != nullptr && followedCount_ < followed_->size(); ++followedCount_) {
-        const RuleResult& result = (*followed_)[followedCount_];
+    const std::vector<RuleResult>* followed = followed_;
+    for (; followed != nullptr && followedCount_ < followed->size(); ++followedCount_) {
+        const RuleResult& result = (*followed)[followedCount_];
         // As in Rule::resultKey()
         store(result.ruleName.empty() ? "#" + std::to_string(result.ruleId) : result.ruleName, result);
         storeTopLevel(result);

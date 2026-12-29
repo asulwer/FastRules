@@ -578,7 +578,8 @@ class LuaEngine {
      * @brief Keeps the parameters of several rules in Lua, so that they are set only once
      *
      * Used by Workflow. Rules still cannot change a parameter for the next rule: after
-     * code that might have, they are set again. The engine is locked in the meantime.
+     * code that might have, they are set again. That also happens after another thread
+     * used the engine in between. Must be destroyed by the thread that made it.
      */
     class ParameterScope {
       public:
@@ -594,10 +595,13 @@ class LuaEngine {
         LuaEngine& engine_;
         const std::vector<RuleParameter>& parameters_;
         RuleContext& context_;
-        ParameterScope* outer_;
-        std::unique_lock<std::recursive_mutex> lock_;
-        bool isSet_ = false;
-        bool isValid_ = false;
+        ParameterScope* outer_; ///< The previous one of this thread
+        bool isValid_ = false;  ///< The parameters have the right types
+
+        // Guarded by the Lua mutex of the engine:
+        bool isSet_ = false;              ///< The parameters are in Lua
+        int depth_ = 0;                   ///< LuaEngine::runDepth_ when they were set
+        ParameterScope* below_ = nullptr; ///< The previous one that is set
     };
 
     /// @brief Check the types of the parameters, unless the scope they belong to has done so
@@ -607,12 +611,13 @@ class LuaEngine {
   private:
     class Run;
 
-    /// The scope for these parameters and this context, or null.
+    static thread_local ParameterScope* currentScope_; ///< The innermost one of this thread
+
+    /// The scope of this thread for these parameters and this context, or null.
     [[nodiscard]] ParameterScope* findScope(const std::vector<RuleParameter>& parameters,
-                                            const RuleContext& context) const noexcept {
-        return scope_ != nullptr && &scope_->parameters_ == &parameters && &scope_->context_ == &context ? scope_
-                                                                                                         : nullptr;
-    }
+                                            const RuleContext& context) const noexcept;
+    /// Take the parameters of the innermost scope that has set them out of Lua.
+    void unsetScope();
     void setParameters(const std::vector<RuleParameter>& parameters);
 
     /// Run the code compiled as @p ref with the parameters and limits of a rule.
@@ -709,8 +714,9 @@ class LuaEngine {
     // Configuration
     // ========================================================================
 
-    ParameterScope* scope_ = nullptr; ///< The innermost one
-    bool strict_ = true;              ///< See setStrict()
+    ParameterScope* setScope_ = nullptr; ///< The innermost one that is set; guarded by luaStateMutex_
+    int runDepth_ = 0;                   ///< How much code is running, one inside another; guarded as well
+    bool strict_ = true;                 ///< See setStrict()
     /// Types of the parameters announced with declareParameter()
     std::unordered_map<std::string, std::type_index> declaredParameters_;
     size_t maxExpressionLength_ = 0;         ///< Max expression length (0 = unlimited)

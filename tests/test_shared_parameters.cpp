@@ -8,9 +8,11 @@
 
 #include "../src/member_uses.hpp"
 
-#include <algorithm>
 #include <any>
+#include <atomic>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace fastrules;
@@ -101,6 +103,41 @@ TEST_CASE("Parameters are set again after an error and after a callback") {
     CHECK(results[2].isSuccess());
     CHECK_FALSE(results[3].isSuccess()); // an unknown name
     CHECK(results[4].isSuccess());
+}
+
+TEST_CASE("Threads that share an engine keep their own parameters") {
+    LuaEngine engine;
+    const auto rules = [](int value) {
+        std::vector<std::shared_ptr<Rule>> list;
+        for (int id = 1; id <= 5; ++id) {
+            // Not compiled for the engine yet, so that the first run does it in between.
+            list.push_back(Rule::Builder(id).withExpression("x == " + std::to_string(value)).build());
+        }
+        return list;
+    };
+    std::atomic<int> failures{0};
+    std::vector<std::thread> threads;
+    for (int value = 1; value <= 4; ++value) {
+        threads.emplace_back([&, value] {
+            std::vector<RuleParameter> params;
+            params.emplace_back("x", value);
+            for (int run = 0; run < 50; ++run) {
+                Workflow workflow;
+                workflow.rules = rules(value);
+                LuaEngine own;
+                if (run % 10 == 0) {
+                    workflow.compile(own);
+                }
+                for (const auto& result : workflow.execute(engine, params)) {
+                    failures += result.isSuccess() ? 0 : 1;
+                }
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    CHECK(failures == 0);
 }
 
 TEST_CASE("A parameter of the wrong type fails every rule") {

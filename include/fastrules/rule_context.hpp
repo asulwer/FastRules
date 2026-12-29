@@ -35,6 +35,7 @@
 #include "fastrules/rule_result.hpp"
 
 #include <any>
+#include <atomic>
 #include <optional>
 #include <shared_mutex>
 #include <string>
@@ -260,8 +261,8 @@ class RuleContext {
     /// @brief Map of rule ids to how the rule ended
     mutable std::unordered_map<int, Outcome> outcomes_;
 
-    const std::vector<RuleResult>* followed_ = nullptr; ///< See follow()
-    mutable std::size_t followedCount_ = 0;             ///< How many of them are in the maps
+    std::atomic<const std::vector<RuleResult>*> followed_ = nullptr; ///< See follow()
+    mutable std::size_t followedCount_ = 0;                          ///< How many of them are in the maps
 
     /// Copy the new results of the followed list. The caller holds the mutex exclusively.
     void catchUp() const;
