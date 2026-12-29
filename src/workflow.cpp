@@ -488,6 +488,8 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
     RuleContext context;
     std::vector<RuleResult> results;
     results.reserve(rules.size());
+    context.follow(results);
+    const LuaEngine::ParameterScope scope(engine, parameters, context);
 
     const auto plan = currentPlan();
     log->info("Executing {} rules in workflow {}", rules.size(), workflowName);
@@ -501,13 +503,10 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
             // Preference: workflow is a holder for all rules, return only parent
             // results. Child results are inside the result of their parent.
             if (auto skipped = detail::resultWithoutRunning(*rule, context, stopToken)) {
-                context.setResult(rule->resultKey(), *skipped);
                 results.push_back(*std::move(skipped));
             } else {
-                // Rule::execute() stores the result in the context itself.
-                results.push_back(rule->execute(engine, context, parameters, stopToken));
+                results.push_back(rule->run(engine, context, parameters, stopToken, false));
             }
-            context.markTopLevel(results.back());
         }
     }
 

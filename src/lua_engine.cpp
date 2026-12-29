@@ -37,6 +37,7 @@
 
 #include "fastrules/lua_engine.hpp"
 #include "fastrules/logger.hpp"
+#include "fastrules/parameter_validator.hpp"
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
@@ -516,23 +517,85 @@ int LuaEngine::contextGetResult(lua_State* L) {
     return 1;
 }
 
+struct LuaEngine::ChunkInfo {
+    std::vector<std::string> optionalNames; ///< It tests them for nil, so they may be missing
+    detail::GlobalChanges changes;
+
+    /// Whether it leaves the parameters and the global `context` as they are.
+    [[nodiscard]] bool keeps(const std::vector<RuleParameter>& parameters) const {
+        return !changes.isUnknown
+               && std::none_of(changes.names.begin(), changes.names.end(), [&](const std::string& name) {
+                      return name == "context"
+                             || std::any_of(parameters.begin(), parameters.end(),
+                                            [&](const RuleParameter& parameter) { return parameter.name == name; });
+                  });
+    }
+};
+
+std::shared_ptr<const LuaEngine::ChunkInfo> LuaEngine::describe(const std::string& source) {
+    return std::make_shared<const ChunkInfo>(
+        ChunkInfo{detail::findNilChecks(source), detail::findGlobalChanges(source)});
+}
+
+void LuaEngine::setParameters(const std::vector<RuleParameter>& parameters) {
+    backend_->setContextFunction(&LuaEngine::contextGetResult);
+    backend_->beginRun();
+    for (const auto& parameter : parameters) {
+        backend_->setParameter(parameter.name, parameter.value, parameter.type, &typeRegistry_);
+    }
+}
+
+LuaEngine::ParameterScope::ParameterScope(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
+                                          RuleContext& context)
+    : engine_(engine), parameters_(parameters), context_(context), outer_(nullptr), lock_(engine.luaStateMutex_) {
+    outer_ = engine_.scope_;
+    try {
+        ParameterValidator::validateTypes(parameters);
+        isValid_ = true;
+    } catch (const std::exception&) {
+        // Every rule reports it as its own failure.
+        isValid_ = false;
+    }
+    engine_.scope_ = this;
+}
+
+LuaEngine::ParameterScope::~ParameterScope() {
+    if (isSet_) {
+        engine_.backend_->endRun();
+    }
+    engine_.scope_ = outer_;
+}
+
+void LuaEngine::validateParameters(const std::vector<RuleParameter>& parameters) const {
+    if (scope_ == nullptr || &scope_->parameters_ != &parameters || !scope_->isValid_) {
+        ParameterValidator::validateTypes(parameters);
+    }
+}
+
 /// Everything that is set while compiled code runs, and undone afterwards, also
 /// after an error: parameters may point at data of the caller.
 class LuaEngine::Run {
   public:
-    Run(LuaEngine& engine, const std::vector<std::string>& optionalNames, const std::vector<RuleParameter>& parameters,
-        RuleContext& context)
-        : backend_(*engine.backend_), previousContext_(currentContext_) {
-        backend_.setContextFunction(&LuaEngine::contextGetResult);
-        currentContext_ = &context;
-        backend_.beginRun(optionalNames);
-        for (const auto& parameter : parameters) {
-            backend_.setParameter(parameter.name, parameter.value, parameter.type, &engine.typeRegistry_);
+    Run(LuaEngine& engine, const ChunkInfo& chunk, const std::vector<RuleParameter>& parameters, RuleContext& context)
+        : engine_(engine), scope_(engine.findScope(parameters, context)), previousContext_(currentContext_),
+          keepsParameters_(scope_ != nullptr && chunk.keeps(parameters)) {
+        if (scope_ == nullptr || !scope_->isSet_) {
+            engine.setParameters(parameters);
         }
+        if (scope_ != nullptr) {
+            scope_->isSet_ = true;
+        }
+        currentContext_ = &context;
+        engine.backend_->setOptionalNames(chunk.optionalNames);
     }
 
     ~Run() {
-        backend_.endRun();
+        if (!keepsParameters_) {
+            engine_.backend_->endRun();
+            if (scope_ != nullptr) {
+                scope_->isSet_ = false;
+            }
+        }
         currentContext_ = previousContext_;
     }
 
@@ -542,8 +605,10 @@ class LuaEngine::Run {
     Run& operator=(Run&&) = delete;
 
   private:
-    LuaBackend& backend_;
+    LuaEngine& engine_;
+    ParameterScope* scope_;
     RuleContext* previousContext_;
+    bool keepsParameters_;
 };
 
 void LuaEngine::registerPredicates() {
@@ -769,8 +834,7 @@ std::optional<int> LuaEngine::compileExpression(const std::string& expression) {
         backend_->compileExpression(backendId, expression);
         paramNames_[ref] = params;
         compileCount_.fetch_add(1);
-        chunks_[ref] = {backendId, backend_->chunkHandle(backendId),
-                        std::make_shared<const std::vector<std::string>>(detail::findNilChecks(expression))};
+        chunks_[ref] = {backendId, backend_->chunkHandle(backendId), describe(expression)};
     } catch (const std::exception& e) {
         throw RuleCompilationException(std::string("Compilation failed: ") + e.what());
     }
@@ -814,8 +878,7 @@ std::optional<int> LuaEngine::compileAction(const std::string& action) {
         backend_->compileAction(backendId, action);
         paramNames_[ref] = params;
         compileCount_.fetch_add(1);
-        chunks_[ref] = {backendId, backend_->chunkHandle(backendId),
-                        std::make_shared<const std::vector<std::string>>(detail::findNilChecks(action))};
+        chunks_[ref] = {backendId, backend_->chunkHandle(backendId), describe(action)};
     } catch (const std::exception& e) {
         throw RuleCompilationException(std::string("Compilation failed: ") + e.what());
     }
@@ -862,8 +925,7 @@ std::optional<int> LuaEngine::compileCoroutine(const std::string& expression) {
         coroutineHandles_[ref] = handle;
         paramNames_[ref] = params;
         compileCount_.fetch_add(1);
-        chunks_[ref] = {backendId, backend_->chunkHandle(backendId),
-                        std::make_shared<const std::vector<std::string>>(detail::findNilChecks(expression))};
+        chunks_[ref] = {backendId, backend_->chunkHandle(backendId), describe(expression)};
     }
 
     return ref;
@@ -896,10 +958,10 @@ bool LuaEngine::resumeCoroutine(int ref, const std::vector<RuleParameter>& param
         throw RuleExecutionException("Reference is not a coroutine");
     }
     void* handle = handleIt->second;
-    const auto optionalNames = chunks_.at(ref).optionalNames;
+    const auto info = chunks_.at(ref).info;
     lock.unlock();
 
-    const Run run(*this, *optionalNames, parameters, context);
+    const Run run(*this, *info, parameters, context);
     return backend_->resumeCoroutine(handle);
 }
 
@@ -913,7 +975,7 @@ bool LuaEngine::runCompiled(int ref, bool isAction, const std::vector<RuleParame
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
 
     int handle = 0;
-    std::shared_ptr<const std::vector<std::string>> optionalNames;
+    std::shared_ptr<const ChunkInfo> info;
     {
         std::shared_lock<std::shared_mutex> lock(registryMutex_);
         const auto it = chunks_.find(ref);
@@ -921,7 +983,7 @@ bool LuaEngine::runCompiled(int ref, bool isAction, const std::vector<RuleParame
             throw RuleExecutionException(isAction ? "Invalid action reference" : "Invalid expression reference");
         }
         handle = it->second.handle;
-        optionalNames = it->second.optionalNames;
+        info = it->second.info;
     }
 
     // Without a timeout the guard keeps the deadline that is already in effect,
@@ -937,7 +999,7 @@ bool LuaEngine::runCompiled(int ref, bool isAction, const std::vector<RuleParame
     bool result = true;
     std::exception_ptr error;
     try {
-        const Run run(*this, *optionalNames, parameters, context);
+        const Run run(*this, *info, parameters, context);
         if (isAction) {
             backend_->executeAction(handle);
         } else {
@@ -1084,6 +1146,9 @@ void LuaEngine::resetState() {
     backend_->collectGarbage();
     backend_->collectGarbage();
 
+    for (auto* scope = scope_; scope != nullptr; scope = scope->outer_) {
+        scope->isSet_ = false;
+    }
     backend_->reset();
     backend_->openLibraries();
 

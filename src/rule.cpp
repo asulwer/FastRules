@@ -333,11 +333,13 @@ void validateChildDependencies(const Rule& rule, const RuleIndex& topLevel) {
 }
 
 /// Store a result and its child results under the keys execute() would use.
-void publishResult(RuleContext& context, const Rule& rule, const RuleResult& result) {
+void publishResult(RuleContext& context, const Rule& rule, const RuleResult& result, bool storesOwn = true) {
     for (std::size_t i = 0; i < result.childResults.size() && i < rule.childRules.size(); ++i) {
         publishResult(context, *rule.childRules[i], result.childResults[i]);
     }
-    context.setResult(rule.resultKey(), result);
+    if (storesOwn) {
+        context.setResult(rule.resultKey(), result);
+    }
 }
 
 } // namespace
@@ -659,6 +661,11 @@ void Rule::setFailure(RuleResult& result, std::string message, bool wasCached) n
 
 RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
                          const std::stop_token& stopToken) {
+    return run(engine, context, parameters, stopToken, true);
+}
+
+RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+                     const std::stop_token& stopToken, bool storesResult) {
     auto log = fastrules::logger();
     // Asked once: even a call that logs nothing takes noticeable time here.
     const bool logsInfo = log->should_log(spdlog::level::info) || log->should_backtrace();
@@ -720,7 +727,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
                 PerformanceCounters::instance().recordExecution(it->second.result->isSuccess(), false, true, false,
                                                                 false);
                 // Dependent rules look the outcome up in the context.
-                publishResult(context, *this, *it->second.result);
+                publishResult(context, *this, *it->second.result, storesResult);
                 return *it->second.result;
             }
             // Cache expired or invalidated - remove it
@@ -734,9 +741,14 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
     RuleResult result;
     result.ruleName = name; // Use human-readable name instead of ID
     result.ruleId = id;     // Set the rule ID
-    result.executedAt = std::chrono::steady_clock::now();
+    const auto startTime = std::chrono::steady_clock::now();
+    result.executedAt = startTime;
 
-    auto startTime = std::chrono::steady_clock::now();
+    const auto storeResult = [&] {
+        if (storesResult) {
+            context.setResult(resultKey(), result);
+        }
+    };
 
     try {
         // Check rate limiting BEFORE parameter validation (cheaper fail-fast)
@@ -764,7 +776,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         }
 
         // Validate parameter types before execution
-        ParameterValidator::validateTypes(parameters);
+        engine.validateParameters(parameters);
 
         // Step 1: Execute child rules (bottom-up / bubble-up)
         if (!childRules.empty()) {
@@ -786,7 +798,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
                     }
                     setFailure(result, "Child rule " + childResult.ruleName + " failed");
                     storeInCache(cacheKey, result);
-                    context.setResult(resultKey(), result);
+                    storeResult();
                     return result;
                 }
             }
@@ -805,7 +817,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
                 }
                 setFailure(result, "Expression evaluated to false");
                 storeInCache(cacheKey, result);
-                context.setResult(resultKey(), result);
+                storeResult();
                 return result;
             }
         }
@@ -878,7 +890,7 @@ RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vec
         std::chrono::duration_cast<std::chrono::nanoseconds>(endTime - startTime));
 
     // Store result in context for dependency access
-    context.setResult(resultKey(), result);
+    storeResult();
 
     // Store in cache if applicable. A cancelled rule has no outcome to remember.
     if (!result.cancelled) {

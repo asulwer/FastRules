@@ -40,6 +40,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace fastrules {
 
@@ -124,6 +125,14 @@ class RuleContext {
      * child rules may have the same id as a top-level rule.
      */
     void markTopLevel(const RuleResult& result);
+
+    /**
+     * @brief Take the results of top-level rules from a list, when they are needed
+     *
+     * Used by Workflow, so that results nobody asks for are not copied. The list may
+     * grow, but must not be changed otherwise, and must outlive this object.
+     */
+    void follow(const std::vector<RuleResult>& results);
 
     /// @brief Whether the rule with this name has run and succeeded
     [[nodiscard]] bool hasSucceeded(const std::string& ruleName) const;
@@ -246,10 +255,20 @@ class RuleContext {
 
   private:
     /// @brief Map of rule names to their results
-    std::unordered_map<std::string, RuleResult> results_;
+    mutable std::unordered_map<std::string, RuleResult> results_;
 
     /// @brief Map of rule ids to how the rule ended
-    std::unordered_map<int, Outcome> outcomes_;
+    mutable std::unordered_map<int, Outcome> outcomes_;
+
+    const std::vector<RuleResult>* followed_ = nullptr; ///< See follow()
+    mutable std::size_t followedCount_ = 0;             ///< How many of them are in the maps
+
+    /// Copy the new results of the followed list. The caller holds the mutex exclusively.
+    void catchUp() const;
+    void store(const std::string& ruleName, const RuleResult& result) const;
+    void storeTopLevel(const RuleResult& result) const;
+    /// Lock for reading, after catching up.
+    [[nodiscard]] std::shared_lock<std::shared_mutex> lockForReading() const;
 
     /// @brief Map of variable names to values
     std::unordered_map<std::string, std::any> variables_;

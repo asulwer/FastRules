@@ -1,13 +1,14 @@
 #pragma once
 
-// Internal: finds where Lua source uses a member of a variable, such as `c.Str`, and
-// where it tests a variable for nil.
+// Internal: finds where Lua source uses a member of a variable, such as `c.Str`,
+// where it tests a variable for nil, and which variables it may change.
 
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace fastrules::detail {
@@ -137,6 +138,72 @@ inline std::vector<std::string> findNilChecks(std::string_view source) {
         }
     }
     return names;
+}
+
+/// What running a piece of Lua source can do to the global variables of the rule.
+struct GlobalChanges {
+    bool isUnknown = false;         ///< It calls code that may change any of them
+    std::vector<std::string> names; ///< The ones it may assign
+};
+
+/// Errs on the side of reporting too much.
+inline GlobalChanges findGlobalChanges(std::string_view source) {
+    using Names = std::unordered_set<std::string_view>;
+    // After these, "(" starts a group and a string or table is a value.
+    static const Names keywords = {"and", "do", "else",   "elseif", "if",    "in",
+                                   "not", "or", "return", "then",   "until", "while"};
+    static const Names unsafe = {"function", "_G", "_ENV", "load", "rawset", "setmetatable"};
+    // Functions in C++ or C that change no variables and do not call Lua code.
+    static const Names safeFunctions = {
+        "isNotNull",     "isNull",    "isEmpty",      "isNotEmpty", "inRange",      "matchesRegex", "startsWith",
+        "endsWith",      "hasLength", "hasMinLength", "contains",   "hasMaxLength", "countEquals",  "countGreaterThan",
+        "countLessThan", "tonumber",  "type",         "tostring",   "ipairs",       "pairs",        "select",
+        "assert",        "error"};
+    static const Names safeStringFunctions = {"len",  "sub",    "upper", "lower", "find",   "match",
+                                              "byte", "format", "rep",   "char",  "reverse"};
+
+    const auto tokens = luaTokens(source);
+    const auto at = [&](std::size_t i) { return i < tokens.size() ? tokens[i] : std::string_view("\n"); };
+    const auto isName = [&](std::size_t i) {
+        const char first = at(i).front();
+        return (std::isalpha(static_cast<unsigned char>(first)) != 0 || first == '_') && !keywords.contains(at(i));
+    };
+
+    GlobalChanges changes;
+    int depth = 0;
+    for (std::size_t i = 0; i < tokens.size(); ++i) {
+        const std::string_view token = tokens[i];
+        const std::string_view next = at(i + 1);
+        // Unsigned overflow puts the tokens before the first one out of range.
+        const std::string_view before = at(i - 1);
+        const bool isCall = (token == "(" || token == "{" || token == "\"")
+                            && (isName(i - 1) || before == ")" || before == "]" || before == "}" || before == "\"");
+        if (isCall) {
+            const std::string_view separator = at(i - 2);
+            const std::string_view library = at(i - 3);
+            const bool isMember = separator == "." || separator == ":";
+            const bool isSafe = token == "(" && isName(i - 1)
+                                && (isMember ? separator == "." && at(i - 4) != "."
+                                                   && (library == "math"
+                                                       || (library == "string" && safeStringFunctions.contains(before))
+                                                       || (library == "context" && before == "getResult"))
+                                             : safeFunctions.contains(before));
+            changes.isUnknown = changes.isUnknown || !isSafe;
+        }
+        if (token == "(" || token == "{" || token == "[") {
+            ++depth;
+        } else if (token == ")" || token == "}" || token == "]") {
+            --depth;
+        }
+        if (unsafe.contains(token) || (token == "getResult" && next == "=") || (token == "context" && next == "[")) {
+            changes.isUnknown = true;
+        }
+        // Outside brackets, a list of names is usually one of variables to assign.
+        if (isName(i) && before != "." && before != ":" && (next == "=" || (next == "," && depth == 0))) {
+            changes.names.emplace_back(token);
+        }
+    }
+    return changes;
 }
 
 } // namespace fastrules::detail

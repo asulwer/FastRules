@@ -41,7 +41,7 @@ namespace fastrules {
 // ========================================================================
 
 RuleContext::RuleContext(const RuleContext& other) {
-    std::shared_lock lock(other.mutex_);
+    const auto lock = other.lockForReading();
     results_ = other.results_;
     outcomes_ = other.outcomes_;
     variables_ = other.variables_;
@@ -53,12 +53,15 @@ RuleContext& RuleContext::operator=(const RuleContext& other) {
         // std::lock uses a deadlock-avoiding algorithm; taking the two mutexes
         // in a fixed source order would deadlock if two threads ran `a = b` and
         // `b = a` concurrently.
+        (void)other.lockForReading(); // catches up
         std::shared_lock otherLock(other.mutex_, std::defer_lock);
         std::unique_lock thisLock(mutex_, std::defer_lock);
         std::lock(otherLock, thisLock);
 
         results_ = other.results_;
         outcomes_ = other.outcomes_;
+        followed_ = nullptr;
+        followedCount_ = 0;
         variables_ = other.variables_;
         lastError_ = other.lastError_;
     }
@@ -80,6 +83,11 @@ RuleContext& RuleContext::operator=(const RuleContext& other) {
  */
 void RuleContext::setResult(const std::string& ruleName, const RuleResult& result) {
     std::unique_lock lock(mutex_);
+    catchUp();
+    store(ruleName, result);
+}
+
+void RuleContext::store(const std::string& ruleName, const RuleResult& result) const {
     results_[ruleName] = result;
     if (result.ruleId != 0) {
         Outcome& outcome = outcomes_[result.ruleId];
@@ -90,27 +98,54 @@ void RuleContext::setResult(const std::string& ruleName, const RuleResult& resul
     }
 }
 
-void RuleContext::markTopLevel(const RuleResult& result) {
+void RuleContext::storeTopLevel(const RuleResult& result) const {
     if (result.ruleId != 0) {
-        std::unique_lock lock(mutex_);
         outcomes_[result.ruleId] = {result.ruleName, result.isSuccess(), true};
     }
 }
 
+void RuleContext::markTopLevel(const RuleResult& result) {
+    std::unique_lock lock(mutex_);
+    storeTopLevel(result);
+}
+
+void RuleContext::follow(const std::vector<RuleResult>& results) {
+    std::unique_lock lock(mutex_);
+    followed_ = &results;
+    followedCount_ = 0;
+}
+
+void RuleContext::catchUp() const {
+    for (; followed_ != nullptr && followedCount_ < followed_->size(); ++followedCount_) {
+        const RuleResult& result = (*followed_)[followedCount_];
+        // As in Rule::resultKey()
+        store(result.ruleName.empty() ? "#" + std::to_string(result.ruleId) : result.ruleName, result);
+        storeTopLevel(result);
+    }
+}
+
+std::shared_lock<std::shared_mutex> RuleContext::lockForReading() const {
+    if (followed_ != nullptr) {
+        const std::unique_lock lock(mutex_);
+        catchUp();
+    }
+    return std::shared_lock(mutex_);
+}
+
 bool RuleContext::hasSucceeded(const std::string& ruleName) const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lockForReading();
     const auto it = results_.find(ruleName);
     return it != results_.end() && it->second.isSuccess();
 }
 
 bool RuleContext::hasSucceeded(int topLevelRuleId) const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lockForReading();
     const auto it = outcomes_.find(topLevelRuleId);
     return it != outcomes_.end() && it->second.isTopLevel && it->second.success;
 }
 
 std::optional<RuleContext::Outcome> RuleContext::getOutcome(int ruleId) const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lockForReading();
     const auto it = outcomes_.find(ruleId);
     return it == outcomes_.end() ? std::nullopt : std::optional(it->second);
 }
@@ -125,7 +160,7 @@ std::optional<RuleContext::Outcome> RuleContext::getOutcome(int ruleId) const {
  * @return Optional containing the RuleResult, or nullopt if not found
  */
 std::optional<RuleResult> RuleContext::getResult(const std::string& ruleName) const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lockForReading();
     auto it = results_.find(ruleName);
     if (it != results_.end()) {
         return it->second;
@@ -143,7 +178,7 @@ std::optional<RuleResult> RuleContext::getResult(const std::string& ruleName) co
  * @return true if a result exists, false otherwise
  */
 bool RuleContext::hasResult(const std::string& ruleName) const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lockForReading();
     return results_.contains(ruleName);
 }
 
@@ -189,6 +224,8 @@ void RuleContext::clear() {
     std::unique_lock lock(mutex_);
     results_.clear();
     outcomes_.clear();
+    followed_ = nullptr;
+    followedCount_ = 0;
     variables_.clear();
 }
 

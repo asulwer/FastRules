@@ -33,7 +33,8 @@ class LuaBridge3Backend : public LuaBackend {
     [[nodiscard]] bool evaluate(int handle) override;
     void executeAction(int handle) override;
     void setStrict(bool strict) override;
-    void beginRun(const std::vector<std::string>& optionalNames) override;
+    void beginRun() override;
+    void setOptionalNames(const std::vector<std::string>& names) override;
     void endRun() override;
     void setContextFunction(int (*getResult)(lua_State*)) override;
 
