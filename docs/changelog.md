@@ -16,6 +16,11 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.28-2] - 2026-12-28
+
+The same as 2026.12.28-1 with a correct version number. That release called itself
+`1.0.261229.11` instead of `1.0.261229.101`.
+
 ## [2026.12.28-1] - 2026-12-28
 
 An exception from a method of a registered type fails the rule instead of making the engine

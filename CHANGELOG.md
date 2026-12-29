@@ -8,6 +8,13 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.28-2] - 2026-12-28
+
+### Fixed
+- The version number lost a zero in the middle for commits made at some times between
+  00:00 and 09:59 UTC. Release 2026.12.28-1 calls itself `1.0.261229.11` instead of
+  `1.0.261229.101`, so it looked older than 2026.12.28.
+
 ## [2026.12.28-1] - 2026-12-28
 
 ### Added

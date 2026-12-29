@@ -55,6 +55,7 @@ function(fastrules_get_project_version source_dir result)
     endif()
 
     # 0005 becomes 5: a version number has no leading zeros.
-    string(REGEX REPLACE "^0+([0-9])" "\\1" time "${time}")
+    # Not REGEX REPLACE: it applies ^ again after each match, which made 0101 into 11.
+    string(REGEX MATCH "[1-9][0-9]*$|0$" time "${time}")
     set(${result} "1.0.${date}.${time}" PARENT_SCOPE)
 endfunction()
