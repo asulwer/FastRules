@@ -80,7 +80,7 @@ class RuleContext {
     RuleContext() = default;
 
     /// @brief Destructor
-    ~RuleContext() = default;
+    ~RuleContext();
 
     /// @brief Copy constructor
     RuleContext(const RuleContext& other);

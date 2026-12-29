@@ -41,7 +41,7 @@ std::optional<WorkflowReloader::FileState> WorkflowReloader::fileState() const {
 
 std::shared_ptr<Workflow> WorkflowReloader::load() const {
     auto workflow = std::make_shared<Workflow>(loader_(path_));
-    // Compiling gives the workflow its own engines, so this one can go.
+    // The workflow makes its own engines when it runs, so this one can go.
     const auto engine = prototype_->clone();
     workflow->compile(*engine);
     return workflow;

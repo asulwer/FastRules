@@ -41,6 +41,7 @@
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
+#include "forget_mutexes.hpp"
 #include "member_uses.hpp"
 
 #include <algorithm>
@@ -420,6 +421,7 @@ LuaEngine::~LuaEngine() {
             backend_->closeCoroutine(handle);
         }
     }
+    detail::forgetMutexes(luaStateMutex_, registryMutex_);
 }
 
 LuaEngine::LuaEngine(LuaEngine&& other) noexcept
@@ -469,24 +471,45 @@ LuaEngine& LuaEngine::operator=(LuaEngine&& other) noexcept {
     return *this;
 }
 
-std::unique_ptr<LuaEngine> LuaEngine::clone() const {
-    auto engine = std::make_unique<LuaEngine>();
-    engine->typeRegistry_ = typeRegistry_;
-    engine->actionCallbacks_ = actionCallbacks_;
+struct LuaEngine::Configuration {
+    TypeRegistry types;
+    ActionCallbacks actions;
+    bool strict;
+    std::unordered_map<std::string, std::type_index> declaredParameters;
+    size_t maxExpressionLength;
+    size_t autoResetThresholdKB;
+    int compileCount;
+    std::shared_ptr<spdlog::logger> logger;
+};
+
+std::shared_ptr<const LuaEngine::Configuration> LuaEngine::configuration() const {
     // NOTE: Do NOT copy chunks_ or paramNames_ - these are tied to
     // the original Lua state. The cloned engine will compile its own refs.
-    // The clone also keeps the fresh instanceId_ assigned by its constructor,
-    // so callers caching per-engine state treat it as a distinct engine.
-    engine->setStrict(strict_);
-    engine->declaredParameters_ = declaredParameters_;
-    engine->maxExpressionLength_ = maxExpressionLength_;
-    engine->compileCount_.store(compileCount_.load());
-    // A clone starts a brand-new Lua state, so its generation restarts at 0.
-    engine->autoResetThresholdKB_ = autoResetThresholdKB_;
-    engine->logger_ = logger_;
+    return std::make_shared<const Configuration>(Configuration{typeRegistry_, actionCallbacks_, strict_,
+                                                               declaredParameters_, maxExpressionLength_,
+                                                               autoResetThresholdKB_, compileCount_.load(), logger_});
+}
+
+std::unique_ptr<LuaEngine> LuaEngine::create(const Configuration& configuration) {
+    // The engine keeps the fresh instanceId_ assigned by its constructor, so
+    // callers caching per-engine state treat it as a distinct engine. Its Lua
+    // state is brand-new, so its generation starts at 0.
+    auto engine = std::make_unique<LuaEngine>();
+    engine->typeRegistry_ = configuration.types;
+    engine->actionCallbacks_ = configuration.actions;
+    engine->setStrict(configuration.strict);
+    engine->declaredParameters_ = configuration.declaredParameters;
+    engine->maxExpressionLength_ = configuration.maxExpressionLength;
+    engine->compileCount_.store(configuration.compileCount);
+    engine->autoResetThresholdKB_ = configuration.autoResetThresholdKB;
+    engine->logger_ = configuration.logger;
     engine->bindTypesToState();
     engine->bindActionsToState();
     return engine;
+}
+
+std::unique_ptr<LuaEngine> LuaEngine::clone() const {
+    return create(*configuration());
 }
 
 void LuaEngine::setupEnvironment() {

@@ -494,7 +494,11 @@ void Rule::compile(LuaEngine& engine) {
         }
     }
 
-    isCompiled = true;
+    // Rules are also compiled into more engines while other threads run them. Only
+    // the first time changes this, so that they can read it.
+    if (!isCompiled) {
+        isCompiled = true;
+    }
 }
 
 void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRules) {

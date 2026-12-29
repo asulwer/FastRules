@@ -26,7 +26,7 @@
  * - Parallel execution: Thread-safe (uses engine pool)
  *
  * Engine Pool:
- * - Pre-created pool of LuaEngine clones
+ * - Pool of LuaEngine clones, each made when a run first needs it
  * - Each thread acquires an engine, uses it, returns it
  * - Eliminates contention on Lua state during parallel execution
  */
@@ -185,6 +185,75 @@ struct Workflow::PlanCache {
     std::shared_ptr<const ExecutionPlan> plan;
 };
 
+// ============================================================================
+// Engine clones
+// ============================================================================
+
+/// The workflow's own engines, for runs on several threads.
+struct Workflow::EngineClones {
+    std::shared_ptr<const LuaEngine::Configuration> configuration;
+    std::size_t limit = 2; ///< The most engines to make
+    EnginePool idle;       ///< Engines that no run is using
+
+    /// Make an engine with all rules compiled, for the caller to use.
+    /// @return nullptr if the limit is reached
+    LuaEngine* make(const std::vector<std::shared_ptr<Rule>>& ruleList) {
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            if (started_ >= limit) {
+                return nullptr;
+            }
+            ++started_;
+        }
+        // Not under the lock, so that several threads can each make their own.
+        try {
+            auto engine = LuaEngine::create(*configuration);
+            for (const auto& rule : ruleList) {
+                try {
+                    rule->compile(*engine);
+                } catch (const RuleCompilationException& e) {
+                    // Changed since the workflow was compiled. Running the rule tries
+                    // again and puts the error in its result, as execute() does.
+                    fastrules::logger()->debug("Rule {} not compiled into an engine clone: {}", rule->id, e.what());
+                }
+            }
+            const std::lock_guard<std::mutex> lock(mutex_);
+            return engines_.emplace_back(std::move(engine)).get();
+        } catch (...) {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            --started_;
+            throw;
+        }
+    }
+
+    [[nodiscard]] std::size_t count() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return engines_.size();
+    }
+
+    /// Whether some thread is making an engine right now.
+    [[nodiscard]] bool isMaking() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return started_ > engines_.size();
+    }
+
+  private:
+    mutable std::mutex mutex_;
+    std::vector<std::unique_ptr<LuaEngine>> engines_; ///< All that are finished
+    std::size_t started_ = 0;                         ///< Finished or being made
+};
+
+void Workflow::prepareEngineClones(const LuaEngine& engine) {
+    auto clones = std::make_shared<EngineClones>();
+    clones->configuration = engine.configuration();
+    clones->limit = std::max<std::size_t>(std::thread::hardware_concurrency(), 2);
+    engineClones_ = std::move(clones);
+}
+
+std::size_t Workflow::engineCloneCount() const {
+    return engineClones_ ? engineClones_->count() : 0;
+}
+
 Workflow::~Workflow() = default;
 
 void Workflow::validate() {
@@ -256,39 +325,9 @@ void Workflow::compile(LuaEngine& engine) {
         rule->compile(engine);
     }
 
-    // Pre-create engine clone pool for parallel execution
-    // Pool size = number of threads or hardware concurrency, min 2
-    size_t poolSize = std::thread::hardware_concurrency();
-    if (poolSize < 2)
-        poolSize = 2;
+    prepareEngineClones(engine);
 
-    log->debug("Creating engine clone pool with {} clones for workflow {}", poolSize, workflowName);
-
-    // Clear and rebuild the engine storage
-    enginePoolStorage_.clear();
-    enginePoolStorage_.reserve(poolSize);
-
-    // Create engine clones and compile rules into them
-    for (size_t i = 0; i < poolSize; ++i) {
-        auto clone = engine.clone();
-        // Pre-compile all rules into the clone
-        for (auto& rule : rules) {
-            rule->compile(*clone);
-        }
-        enginePoolStorage_.push_back(std::move(clone));
-    }
-
-    // Initialize the engine pool with the engines
-    // We pass the storage which contains unique_ptrs, but the pool stores raw pointers
-    // The pool doesn't own the memory - Workflow owns the engines in enginePoolStorage_
-    enginePool_ = std::make_unique<EnginePool>();
-    for (const auto& enginePtr : enginePoolStorage_) {
-        enginePool_->push(enginePtr.get());
-    }
-
-    useEnginePool_ = true;
-
-    log->info("Workflow {} compiled successfully ({} engine clones ready, pool initialized)", workflowName, poolSize);
+    log->info("Workflow {} compiled successfully", workflowName);
     compiled_ = true;
 }
 
@@ -419,28 +458,7 @@ void Workflow::compileParallel(LuaEngine& engine, size_t numThreads) {
         rule->compile(engine);
     }
 
-    // Create engine pool for execution (same as sequential compile)
-    size_t poolSize = std::thread::hardware_concurrency();
-    if (poolSize < 2)
-        poolSize = 2;
-
-    enginePoolStorage_.clear();
-    enginePoolStorage_.reserve(poolSize);
-
-    for (size_t i = 0; i < poolSize; ++i) {
-        auto clone = engine.clone();
-        for (auto& rule : rules) {
-            rule->compile(*clone);
-        }
-        enginePoolStorage_.push_back(std::move(clone));
-    }
-
-    enginePool_ = std::make_unique<EnginePool>();
-    for (const auto& enginePtr : enginePoolStorage_) {
-        enginePool_->push(enginePtr.get());
-    }
-
-    useEnginePool_ = true;
+    prepareEngineClones(engine);
     compiled_ = true;
 
     log->info("Workflow {} compiled in parallel successfully", workflowName);
@@ -599,14 +617,20 @@ std::vector<RuleResult> Workflow::executePooled(const std::vector<RuleParameter>
     if (!isActive) {
         return {};
     }
-    if (!compiled_ || !enginePool_) {
+    if (!compiled_ || !engineClones_) {
         throw RuleExecutionException("executePooled() needs a compiled workflow");
     }
     // More callers than engines is normal here, so wait for one instead of
     // giving up like acquireEngine().
     LuaEngine* engine = nullptr;
     while (engine == nullptr && !stopToken.stop_requested()) {
-        engine = enginePool_->tryPop(std::chrono::milliseconds(50));
+        engine = engineClones_->idle.pop();
+        if (engine == nullptr) {
+            engine = engineClones_->make(rules);
+        }
+        if (engine == nullptr) {
+            engine = engineClones_->idle.tryPop(std::chrono::milliseconds(50));
+        }
     }
     if (engine == nullptr) {
         std::vector<RuleResult> results;
@@ -836,13 +860,13 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
     std::vector<RuleResult> results;
     const auto plan = currentPlan();
 
-    // Never launch more concurrent tasks than there are engines in the pool.
+    // Never launch more concurrent tasks than there can be engines.
     // std::async(launch::async) spawns a fresh OS thread per call, so a level
     // with hundreds of rules used to create hundreds of threads that then
     // fought over a handful of engines and failed with a pool-timeout error.
-    const size_t maxConcurrency = std::max<size_t>(enginePoolStorage_.size(), 1);
+    const size_t maxConcurrency = engineClones_ ? engineClones_->limit : 1;
 
-    // Execute each level in parallel using pre-compiled engine clones from the pool
+    // Execute each level in parallel using engine clones from the pool
     for (const auto& level : plan->levels) {
         // Results keep the order of the level. Rules that will not run get theirs
         // here, without a thread: their dependencies ran in an earlier level.
@@ -870,7 +894,7 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
             for (size_t i = offset; i < batchEnd; ++i) {
                 Rule* rule = pending[i].first;
                 futures.push_back(std::async(std::launch::async, [&context, &parameters, &stopToken, rule, this]() {
-                    // Acquire a pre-compiled engine clone from the pool
+                    // Acquire an engine clone from the pool
                     auto* threadEngine = acquireEngine();
 
                     // Safety check: if pool exhausted, return error
@@ -910,46 +934,38 @@ std::vector<RuleResult> Workflow::executeParallel(LuaEngine& engine, const std::
 }
 
 LuaEngine* Workflow::acquireEngine() {
-    // Use engine pool when available
-    if (useEnginePool_ && enginePool_) {
-        // Fast path: try immediate pop
-        LuaEngine* engine = enginePool_->pop();
-        if (engine) {
-            return engine;
-        }
-
-        // Slow path: wait with timeout
-        engine = enginePool_->tryPop(std::chrono::milliseconds(100));
-        if (engine) {
-            return engine;
-        }
-
-        // Timeout - log warning and return nullptr
-        auto log = fastrules::logger();
-        if (log) {
-            log->warn("Timeout waiting for engine from pool (pool size: {})", enginePoolStorage_.size());
-        }
+    if (!engineClones_) {
         return nullptr;
     }
-
-    // Legacy fallback: should not reach here if compiled properly
+    bool isMaking = true;
+    while (isMaking) {
+        if (LuaEngine* engine = engineClones_->idle.pop()) {
+            return engine;
+        }
+        if (LuaEngine* engine = engineClones_->make(rules)) {
+            return engine;
+        }
+        // Making an engine can take longer than the timeout, so the time that other
+        // threads spend on it does not count.
+        isMaking = engineClones_->isMaking();
+        if (LuaEngine* engine = engineClones_->idle.tryPop(std::chrono::milliseconds(100))) {
+            return engine;
+        }
+    }
+    fastrules::logger()->warn("Timeout waiting for engine from pool (pool size: {})", engineClones_->count());
     return nullptr;
 }
 
 void Workflow::releaseEngine(LuaEngine* engine) {
-    if (!engine)
-        return;
-
-    if (useEnginePool_ && enginePool_) {
-        // Push back to engine pool
-        enginePool_->push(engine);
+    if (engine != nullptr && engineClones_) {
+        engineClones_->idle.push(engine);
     }
 }
 
 std::future<std::vector<RuleResult>> Workflow::executeAsync(LuaEngine& /*engine*/,
                                                             const std::vector<RuleParameter>& parameters,
                                                             const std::stop_token& stopToken) {
-    // Use a pre-compiled engine clone from the workflow's own pool. The
+    // Use an engine clone from the workflow's own pool. The
     // caller-supplied engine is ignored because the future must outlive this
     // call and cannot safely reference caller-owned objects. The workflow must
     // outlive the returned future.
@@ -1002,7 +1018,19 @@ std::vector<RuleResult> Workflow::executeAdaptive(LuaEngine& engine, const std::
             sequentialAvgTime_ = (sequentialAvgTime_ * sequentialRuns_ + seqTime) / (sequentialRuns_ + 1);
             sequentialRuns_++;
 
-            // Test parallel execution time
+            // Test parallel execution time. Making engines happens only once, so it
+            // must not count.
+            size_t widestLevel = 0;
+            for (const auto& level : currentPlan()->levels) {
+                widestLevel = std::max(widestLevel, level.size());
+            }
+            while (engineClones_ && engineClones_->count() < widestLevel) {
+                LuaEngine* clone = engineClones_->make(rules);
+                if (clone == nullptr) {
+                    break;
+                }
+                engineClones_->idle.push(clone);
+            }
             start = std::chrono::high_resolution_clock::now();
             auto parResults = executeParallel(engine, parameters, stopToken);
             auto parEnd = std::chrono::high_resolution_clock::now();

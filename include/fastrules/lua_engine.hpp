@@ -154,6 +154,25 @@ class LuaEngine {
      */
     [[nodiscard]] std::unique_ptr<LuaEngine> clone() const;
 
+    /// @brief What clone() copies: types, actions and settings, without a Lua state
+    struct Configuration;
+
+    /**
+     * @brief Copy the configuration, to make clones later
+     *
+     * Takes far less memory than a clone, and stays valid when this engine is
+     * changed or destroyed.
+     */
+    [[nodiscard]] std::shared_ptr<const Configuration> configuration() const;
+
+    /**
+     * @brief Create an engine from a configuration
+     *
+     * The same as clone() at the moment the configuration was copied. Safe to
+     * call from several threads at once.
+     */
+    [[nodiscard]] static std::unique_ptr<LuaEngine> create(const Configuration& configuration);
+
     // ========================================================================
     // Compilation
     // ========================================================================

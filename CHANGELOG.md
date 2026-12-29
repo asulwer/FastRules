@@ -8,6 +8,17 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Added
+- `Workflow::engineCloneCount` returns how many engine clones a workflow has made.
+- `LuaEngine::configuration` copies the types, actions and settings of an engine without
+  its Lua state, and `LuaEngine::create` makes an engine from them.
+
+### Changed
+- `Workflow::compile` and `compileParallel` no longer make a clone of the engine for every
+  hardware thread. `executePooled`, `executeParallel` and `executeAsync` make them when
+  they first need them, so their first runs take longer. A program that only calls
+  `execute` loads faster and uses far less memory.
+
 ## [2026.12.28-3] - 2026-12-28
 
 ### Changed

@@ -23,8 +23,10 @@
  * - Sequential execution: Thread-safe with external synchronization
  * - Parallel execution: Thread-safe (uses engine pool)
  *
- * The Workflow class pre-creates a pool of cloned LuaEngines during
- * compilation to enable lock-free parallel execution.
+ * A Lua state can only be used by one thread at a time, so runs in parallel use
+ * clones of the engine. The workflow makes each clone when a run first needs it
+ * and then keeps it for later runs. A program that only calls execute() never
+ * pays for them.
  *
  * Example:
  * @code
@@ -174,8 +176,11 @@ class Workflow {
      * 2. Bind types and actions to the Lua engine
      * 3. Auto-discover callbacks from actions
      * 4. Compile each rule into the engine
-     * 5. Create engine clones for parallel execution
-     * 6. Initialize the engine pool
+     * 5. Remember the types and actions of the engine
+     *
+     * No engine clones are made here. executePooled(), executeParallel() and
+     * executeAsync() make them when they first need them, with the types and
+     * actions the engine has now. @p engine may be destroyed before that.
      *
      * @param engine The LuaEngine to compile against
      *
@@ -216,6 +221,14 @@ class Workflow {
      */
     void compileParallel(LuaEngine& engine, size_t numThreads = 0);
 
+    /**
+     * @brief How many engine clones the workflow has made so far
+     *
+     * 0 after compile(). Grows while runs in parallel need more, up to the number
+     * of hardware threads (at least 2). Safe to call while other threads run.
+     */
+    [[nodiscard]] size_t engineCloneCount() const;
+
     // ========================================================================
     // Execution - Sequential
     // ========================================================================
@@ -245,8 +258,9 @@ class Workflow {
      * @brief Execute rules sequentially on one of the workflow's own engines
      *
      * Like execute(), but safe to call from several threads at once: each call
-     * takes a compiled engine from the pool and waits if all are in use. Do not
-     * call it from an action of the same workflow, which already holds one.
+     * takes a free engine, or makes one if there is none, and waits if as many as
+     * the computer has threads are in use. The first calls therefore take longer.
+     * Do not call it from an action of the same workflow, which already holds one.
      *
      * @throws RuleExecutionException if the workflow is not compiled
      */
@@ -282,13 +296,14 @@ class Workflow {
     /**
      * @brief Execute rules in parallel using the engine pool
      *
-     * Uses the pre-created engine pool to execute rules concurrently.
+     * Executes rules concurrently, each on an engine of the workflow's own. Those
+     * are made when first needed, so the first runs take longer.
      * Rules at the same dependency level can execute in parallel.
      * Dependencies are respected - rules wait for their dependencies.
      *
      * Thread Safety: Fully thread-safe. Uses engine pool internally.
      *
-     * @param engine The master LuaEngine (used for pool initialization)
+     * @param engine Compiles the workflow if that has not been done; otherwise unused
      * @param parameters Parameters to pass to rules
      * @return The same results, in the same order, as execute()
      */
@@ -337,9 +352,11 @@ class Workflow {
      * @brief Execute asynchronously returning a future
      *
      * Launches workflow execution on a separate thread and returns
-     * a future that will contain the results.
+     * a future that will contain the results. Runs on an engine of the
+     * workflow's own, made when first needed. The workflow must be compiled, and
+     * must outlive the future.
      *
-     * @param engine The LuaEngine
+     * @param engine Unused
      * @param parameters Parameters to pass
      * @return Future containing the results vector
      *
@@ -561,17 +578,19 @@ class Workflow {
     // Engine Pool (for parallel execution)
     // ========================================================================
 
-    bool useEnginePool_ = false;                                ///< Whether to use the engine pool
-    std::unique_ptr<EnginePool> enginePool_;                    ///< Pool for thread-safe engine access
-    std::vector<std::unique_ptr<LuaEngine>> enginePoolStorage_; ///< Storage for pool engines
+    struct EngineClones;
+    std::shared_ptr<EngineClones> engineClones_; ///< Null until compiled
+
+    /// Prepare for making engine clones like @p engine. Makes none yet.
+    void prepareEngineClones(const LuaEngine& engine);
 
     /**
      * @brief Acquire an engine from the pool
      *
-     * Returns a pre-compiled engine clone from the pool.
-     * Blocks until an engine is available (with timeout).
+     * Returns a free engine clone, or makes one. If the most allowed are in use,
+     * blocks until one is available (with timeout).
      *
-     * @return Pointer to engine, or nullptr on timeout
+     * @return Pointer to engine, or nullptr on timeout or if not compiled
      */
     LuaEngine* acquireEngine();
 
