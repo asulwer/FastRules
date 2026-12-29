@@ -148,7 +148,7 @@ Key characteristics:
 - **Dependency ordering preserved**: Levels execute sequentially (lower levels complete before higher levels start)
 - **True intra-level parallelism**: Rules within a level execute simultaneously on separate LuaEngine clones
 - **Thread-safe context**: `RuleContext` uses `std::shared_mutex` for concurrent result access
-- **Pre-compiled clone pool**: `Workflow::compile()` creates `hardware_concurrency()` cloned engines with all rules pre-compiled, eliminating per-task allocation overhead
+- **Clone pool**: the workflow makes a cloned engine with all rules compiled when a run finds none free, up to `hardware_concurrency()`, and keeps it for later runs. `Workflow::compile()` makes none, so a program that only calls `execute()` does not pay for them
 
 For the target use case (business rules that change frequently but execute many times), this provides excellent throughput for independent rule evaluation.
 
@@ -204,7 +204,7 @@ auto found = repo.findById("rule-id");
 
 1. **LuaJIT Support**: Compile-time option for near-native speed
 2. **Bytecode Caching**: Save compiled Lua bytecode to disk
-3. ~~**Parallel Execution**: `std::async` or thread pool per dependency level~~ ✅ Implemented - pre-compiled engine clone pool
+3. ~~**Parallel Execution**: `std::async` or thread pool per dependency level~~ ✅ Implemented - engine clone pool
 4. **Async/Await**: Coroutine-based async rule evaluation
 5. **Per-Rule Cache**: Memoization with TTL
 6. **REST API**: HTTP interface for rule management

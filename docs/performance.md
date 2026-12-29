@@ -83,7 +83,7 @@ for (auto& result : workflow.executeStreaming(engine, params)) {
 
 ```cpp
 // Rules with no dependencies execute concurrently
-// Workflow::compile() pre-creates a pool of cloned engines for parallel execution
+// The workflow makes an engine per thread on the first runs and keeps them
 auto results = workflow.executeParallel(engine, params);
 ```
 
@@ -121,8 +121,8 @@ if (LuaEngine* engine = pool.tryPop(std::chrono::milliseconds(50))) {
 }
 ```
 
-`Workflow::compile()` already builds an internal clone pool for
-`executeParallel()`, so reach for `EnginePool` only when you manage parallelism
+A `Workflow` already keeps an internal clone pool for `executeParallel()`,
+`executePooled()` and `executeAsync()`, so reach for `EnginePool` only when you manage parallelism
 yourself.
 
 ### 9. Pool Hot Allocations with MemoryManager
@@ -158,7 +158,7 @@ be used directly for your own hot objects; both are thread-safe and bounded by a
 | Lua state (with types) | ~256KB |
 | Compiled expression | ~2KB |
 | Workflow (10 rules) | ~50KB |
-| Engine clone pool (per workflow) | `hardware_concurrency()` × ~320KB |
+| Engine clones (per workflow) | ~320KB for each run or rule at the same time, at most `hardware_concurrency()`; none if only `execute()` is used |
 | Per-execution overhead | ~1KB |
 
 ## Profiling

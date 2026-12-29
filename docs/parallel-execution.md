@@ -14,7 +14,7 @@ FastRules provides two distinct APIs for parallel rule execution. Understanding 
 |---------|------------------------------|-----------------|
 | **Use Case** | One-shot parallel execution | Long-running, repeated async operations |
 | **Thread Pool** | Created per-execution | Persistent across executions |
-| **Engine Clones** | Created per-execution | Persistent, pre-compiled |
+| **Engine Clones** | Persistent, made when first needed | Persistent, made by `compile()` |
 | **API Style** | Synchronous (blocking) | Asynchronous (non-blocking) |
 | **Best For** | Simple parallel workflows | High-throughput, concurrent workloads |
 | **Overhead** | Higher (setup each time) | Lower (amortized over many calls) |
@@ -42,8 +42,8 @@ auto results = workflow.executeParallel(engine, params);
 
 **How it works:**
 1. Creates a thread pool sized to hardware concurrency
-2. Clones the Lua engine for each thread
-3. Compiles rules into each clone
+2. Takes a free engine clone for each rule, or makes one if there is none
+3. Compiles the rules into each new clone
 4. Executes rules in parallel across dependency levels
 5. Blocks until all rules complete
 6. Returns results (thread pool destroyed)
@@ -99,9 +99,9 @@ for (int i = 0; i < 1000; i++) {
 ### Engine Clone Management
 
 **executeParallel:**
-- Creates fresh clones on each execution
-- No risk of stale state between runs
-- Higher per-execution overhead
+- Makes clones when a run first needs them, so the first runs take longer
+- Keeps them for later runs, at most as many as the computer has threads
+- `compile()` and `execute()` make none
 
 **AsyncWorkflow:**
 - Reuses engine clones from pool

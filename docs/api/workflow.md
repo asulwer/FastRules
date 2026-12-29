@@ -46,6 +46,11 @@ void compile(LuaEngine& engine);
 
 Compiles all rules. Calls `validate()` first if not already validated.
 
+The methods that run on several threads (`executePooled`, `executeParallel`,
+`executeAsync`) use clones of the engine. The workflow makes each clone when it is first
+needed, with the types and actions the engine had when it was compiled, and keeps it. The
+first runs therefore take longer. `engineCloneCount()` returns how many there are.
+
 ### execute
 
 ```cpp
