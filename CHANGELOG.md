@@ -8,6 +8,8 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.29-1] - 2026-12-29
+
 ### Removed
 - `LuaEngine::discoverCallbacks`, which `Workflow::compile` called. It registered a function
   that does nothing for each `callbacks.name(` in an action. That form never worked, but a
