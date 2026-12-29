@@ -8,6 +8,8 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.28] - 2026-12-28
+
 ### Added
 - **Rules can be referred to by id as well as by name.** `Workflow::executeRule` accepts
   a name, and `Rule::dependsOnRuleId`, `dependsOn(1)` and `context.getResult(1)` an id.

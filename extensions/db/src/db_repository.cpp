@@ -434,9 +434,10 @@ void DbWorkflowRepository::save(const Workflow& workflow) {
         // Save the rule itself too. Storing only the link meant that a rule
         // nobody had saved separately was missing after loading.
         ruleRepo.saveInTransaction(*rule);
+        const int position = static_cast<int>(i);
         *session_ << "INSERT INTO workflow_rules (workflow_id, rule_id, rule_order) "
                      "VALUES (:wid, :rid, :rorder)",
-            soci::use(workflow.id), soci::use(rule->id), soci::use(static_cast<int>(i));
+            soci::use(workflow.id), soci::use(rule->id), soci::use(position);
     }
 
     tr.commit();

@@ -630,7 +630,7 @@ class LuaEngine {
 
     struct CompiledChunk {
         std::string backendId;
-        int handle; ///< From LuaBackend::chunkHandle()
+        int handle = 0; ///< From LuaBackend::chunkHandle()
         /// Names it tests for nil, which may therefore be missing. Shared, because the
         /// code can be released while it runs.
         std::shared_ptr<const std::vector<std::string>> optionalNames;

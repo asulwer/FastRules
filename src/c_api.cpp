@@ -303,7 +303,7 @@ fastrules_error_t fastrules_workflow_set_rule_priority(fastrules_engine_t engine
 
 template<typename Dependency>
 static fastrules_error_t set_dependency(fastrules_engine_t engine, fastrules_workflow_t workflow, int rule_id,
-                                        std::optional<Dependency> Rule::* field, Dependency dependency) {
+                                        std::optional<Dependency> Rule::*field, Dependency dependency) {
     for (auto& rule : workflow->workflow->rules) {
         if (rule->id == rule_id) {
             rule->dependsOnRuleId.reset();

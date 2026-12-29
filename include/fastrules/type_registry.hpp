@@ -416,7 +416,7 @@ class TypeRegistry {
          * @endcode
          */
         template<typename FieldType>
-        TypeRegistrar& bind(const std::string& name, FieldType T::* ptr) {
+        TypeRegistrar& bind(const std::string& name, FieldType T::*ptr) {
             TypeField field;
             field.name = name;
             // Common offset-from-member-pointer idiom. Cast through uintptr_t
@@ -511,7 +511,8 @@ class TypeRegistry {
         }
 
         template<typename... Args, size_t... I>
-        static std::tuple<Args...> readArgs(lua_State* L, int base, std::index_sequence<I...>) {
+        static std::tuple<Args...> readArgs([[maybe_unused]] lua_State* L, [[maybe_unused]] int base,
+                                            std::index_sequence<I...>) {
             return std::make_tuple(readArg<Args>(L, base + static_cast<int>(I))...);
         }
 

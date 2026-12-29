@@ -11,6 +11,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace fastrules {
 
@@ -1144,7 +1145,8 @@ void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
         }
 
         lua_newtable(L); // the metatable
-        for (const auto& [event, function] : {std::pair{"__index", readMember}, std::pair{"__newindex", writeMember}}) {
+        using Handler = std::pair<const char*, lua_CFunction>;
+        for (const auto& [event, function] : {Handler{"__index", readMember}, Handler{"__newindex", writeMember}}) {
             lua_pushvalue(L, -2);
             lua_pushlightuserdata(L, type.get());
             lua_pushcclosure(L, function, 2);
