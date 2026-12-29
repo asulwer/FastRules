@@ -816,6 +816,7 @@ RuleResult Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<
                     log->info("Rule {} expression evaluated to false", ruleName);
                 }
                 setFailure(result, "Expression evaluated to false");
+                result.conditionNotMet = true;
                 storeInCache(cacheKey, result);
                 storeResult();
                 return result;

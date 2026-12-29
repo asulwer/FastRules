@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 #include <fastrules.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -41,6 +42,12 @@ struct Hero {
     int add(int amount) {
         return Str += amount;
     }
+    int fail(std::string text) { // NOLINT(performance-unnecessary-value-param): rules pass values
+        if (text.empty()) {
+            throw 5; // not a std::exception
+        }
+        throw std::invalid_argument(text);
+    }
     [[nodiscard]] bool isStrong() const {
         return Str > 10;
     }
@@ -62,6 +69,7 @@ void registerHero(LuaEngine& engine) {
         reg.method("setLevel", &Hero::setLevel);
         reg.method("level", &Hero::level);
         reg.method("add", &Hero::add);
+        reg.method("fail", &Hero::fail);
         reg.method("isStrong", &Hero::isStrong);
     });
 }
@@ -318,4 +326,39 @@ TEST_CASE("A type can be registered again after compiling") {
     CHECK(f.run("c.Str == 5").isSuccess());
     f.engine.registerType<Hero>("Hero", [](auto& reg) { reg.bind("Next", &Hero::AfterSmall); });
     CHECK(f.run("c.Next == 77 and c.Str == 5").isSuccess());
+}
+
+TEST_CASE("An exception from a method fails the rule, not the engine") {
+    Fixture f;
+    // Lua allows about 200 nested C calls. Every exception that escaped used one up.
+    for (int i = 0; i < 300; ++i) {
+        const auto result = f.run("true", "c:fail('no such spell')");
+        REQUIRE(result.exception.has_value());
+        const std::string message = result.exception->what();
+        REQUIRE(message.find("Hero:fail threw: no such spell") != std::string::npos);
+        REQUIRE(message.find("check hero") != std::string::npos);
+    }
+    checkContains(f.error("c:fail('') == 1"), {"Hero:fail threw an unknown exception"});
+    CHECK(f.run("true").isSuccess());
+    CHECK(f.run("not pcall(function() c:fail('caught') end)", "c.Str = 6").isSuccess());
+    CHECK(f.hero.Str == 6);
+}
+
+TEST_CASE("A result tells a condition that does not hold from an error") {
+    Fixture f;
+    CHECK(f.run("c.Str == 6").conditionNotMet);
+    CHECK_FALSE(f.run("c.Str == 5").conditionNotMet);
+    CHECK_FALSE(f.run("c.Strr == 5").conditionNotMet);
+    CHECK_FALSE(f.run("true", "error('x')").conditionNotMet);
+
+    // Also from the cache, and only for the rule whose own condition it was.
+    auto child = Rule::Builder(2).withExpression("false").build();
+    auto parent = Rule::Builder(1).withExpression("true").withCache(std::chrono::minutes(1)).withChild(child).build();
+    RuleContext context;
+    for (int run = 0; run < 2; ++run) {
+        const auto result = parent->execute(f.engine, context, {});
+        CHECK_FALSE(result.isSuccess());
+        CHECK_FALSE(result.conditionNotMet);
+        CHECK(result.childResults.at(0).conditionNotMet);
+    }
 }

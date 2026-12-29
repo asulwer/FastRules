@@ -430,6 +430,24 @@ bool accepts(const Target& target, lua_State* L, int index) {
 // luaL_error() does not return and skips destructors, so the functions below hold
 // no objects that have one.
 
+/// Run C++ code of the application. An exception must not pass through Lua, which is
+/// C and would lose track of its calls: turn it into a Lua error.
+template<typename Code>
+int runGuarded(lua_State* L, const char* typeName, char separator, const char* member, const Code& code) {
+    try {
+        return code();
+    } catch (const std::exception& e) {
+        lua_pushfstring(L, "%s%c%s threw: %s", typeName, separator, member, e.what());
+    } catch (...) {
+        lua_pushfstring(L, "%s%c%s threw an unknown exception", typeName, separator, member);
+    }
+    // Outside the handlers: lua_error() does not return, so they would never end.
+    luaL_where(L, 1);
+    lua_insert(L, -2);
+    lua_concat(L, 2);
+    return lua_error(L);
+}
+
 /// Upvalues: table of members, BoundType. Arguments: object, key.
 int readMember(lua_State* L) {
     const auto* object = static_cast<void* const*>(lua_touserdata(L, 1));
@@ -447,7 +465,10 @@ int readMember(lua_State* L) {
     lua_rawget(L, lua_upvalueindex(1));
     if (lua_islightuserdata(L, -1)) {
         const auto* field = static_cast<const TypeField*>(lua_touserdata(L, -1));
-        field->push(L, static_cast<const char*>(*object) + field->offset);
+        return runGuarded(L, typeName, '.', field->name.c_str(), [&] {
+            field->push(L, static_cast<const char*>(*object) + field->offset);
+            return 1;
+        });
     } else if (lua_isnil(L, -1) && *type->strict) {
         return luaL_error(L, "%s has no field or method '%s'", typeName, luaL_tolstring(L, 2, nullptr));
     }
@@ -476,8 +497,10 @@ int writeMember(lua_State* L) {
         return luaL_error(L, "%s.%s must be %s, but got %s", typeName, field->name.c_str(),
                           describeType(field->luaType), describeValue(L, 3));
     }
-    field->store(L, 3, static_cast<char*>(*object) + field->offset);
-    return 0;
+    return runGuarded(L, typeName, '.', field->name.c_str(), [&] {
+        field->store(L, 3, static_cast<char*>(*object) + field->offset);
+        return 0;
+    });
 }
 
 /// Upvalues: TypeMethod, BoundType. Arguments: object, then those of the method.
@@ -501,7 +524,8 @@ int callMethod(lua_State* L) {
             }
         }
     }
-    return method->invoker(*object, L);
+    return runGuarded(L, type->descriptor.name.c_str(), ':', method->name.c_str(),
+                      [&] { return method->invoker(*object, L); });
 }
 
 /// The metatable of an enum. Upvalues: table of values, name, strict flag.
