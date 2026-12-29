@@ -50,3 +50,17 @@ jobs:
 
           [ "$status" -eq 0 ] && echo "✅ No stale documentation markers found"
           exit $status
+
+  # GitHub builds the site only after a merge, and nothing reports a failure there.
+  # This is the same build. A frequent cause is "{{" in a C++ example, which Jekyll
+  # reads as the start of a template variable.
+  docs-site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the docs site like GitHub Pages does
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
