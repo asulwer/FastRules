@@ -425,6 +425,7 @@ LuaEngine& LuaEngine::operator=(LuaEngine&& other) noexcept {
         actionCallbacks_ = std::move(other.actionCallbacks_);
         compileCount_ = other.compileCount_.load();
         generation_ = other.generation_.load();
+        scope_ = nullptr; // no workflow is running while an engine is moved
         strict_ = other.strict_;
         declaredParameters_ = std::move(other.declaredParameters_);
         maxExpressionLength_ = other.maxExpressionLength_;
