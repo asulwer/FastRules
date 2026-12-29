@@ -101,6 +101,9 @@ namespace fastrules {
 // Forward declarations
 class LuaEngine;
 class RuleContext;
+namespace detail {
+struct RunLog;
+}
 
 // ============================================================================
 // Exception Classes
@@ -757,6 +760,7 @@ class Rule {
     struct CompiledRefs {
         std::optional<int> expression; ///< Ref for `expression`, if any
         std::optional<int> action;     ///< Ref for `action`, if any
+        bool isAlwaysTrue = false;     ///< `expression` is `true` and need not be evaluated
     };
 
     /// The Lua code that was compiled. `expression` and `action` are public and may
@@ -772,8 +776,8 @@ class Rule {
         std::shared_ptr<const Source> source; ///< Shared by all engines
     };
 
-    /// Per-engine compiled references, keyed by LuaEngine::instanceId().
-    std::unordered_map<std::uint64_t, EngineCompilation> engineCompilations_;
+    /// Per-engine compiled references, sorted by LuaEngine::instanceId().
+    std::vector<std::pair<std::uint64_t, EngineCompilation>> engineCompilations_;
 
     /// Guards engineCompilations_; read on the execution hot path.
     mutable std::shared_mutex refsMutex_;
@@ -809,8 +813,9 @@ class Rule {
 
     /// execute(); @p storesResult is false if the context gets the result of this rule,
     /// but not of its children, in another way: see RuleContext::follow().
-    RuleResult run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-                   const std::stop_token& stopToken, bool storesResult);
+    /// @param result Must be a new one
+    void run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
+             const std::stop_token& stopToken, bool storesResult, const detail::RunLog& runLog, RuleResult& result);
 
     /**
      * @brief Execute all child rules
@@ -821,7 +826,7 @@ class Rule {
      */
     std::vector<RuleResult> executeChildRules(LuaEngine& engine, RuleContext& context,
                                               const std::vector<RuleParameter>& parameters,
-                                              const std::stop_token& stopToken);
+                                              const std::stop_token& stopToken, const detail::RunLog& runLog);
 
     /**
      * @brief Set failure status on a RuleResult

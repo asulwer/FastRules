@@ -605,7 +605,8 @@ class Workflow {
 
     /// The order and index of the rules. Reused until a rule is added, removed or
     /// changed in a way that matters.
-    [[nodiscard]] std::shared_ptr<const ExecutionPlan> currentPlan() const;
+    /// @param findsRules The index is needed too. Otherwise only the order is up to date.
+    [[nodiscard]] std::shared_ptr<const ExecutionPlan> currentPlan(bool findsRules = false) const;
 
     /// Execute one rule. @p wanted describes it for the error if @p location is null or ambiguous.
     RuleResult executeLocated(LuaEngine& engine, const RuleLocation* location, const std::string& wanted,

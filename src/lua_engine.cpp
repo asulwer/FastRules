@@ -100,6 +100,38 @@ void interruptLua(lua_State* L, const char* message) {
     }
     luaL_error(L, "%s", message);
 }
+
+constexpr int kHookInterval = 1000; ///< Instructions between two calls of the hook
+
+/// Called by Lua while code runs, to enforce the timeout and stop token of a rule.
+void limitHook(lua_State* L, lua_Debug* /*ar*/) {
+    if (g_stopToken != nullptr && g_stopToken->stop_requested()) {
+        g_interrupted = true;
+        interruptLua(L, "execution cancelled");
+    }
+    if (g_deadline != nullptr && std::chrono::steady_clock::now() > *g_deadline) {
+        interruptLua(L, "execution timed out");
+    }
+}
+
+/// Replaces coroutine.create and coroutine.wrap; the upvalue is the original. A
+/// coroutine gets the hook of the code that creates it and keeps it, but a rule with
+/// a timeout may resume one that a rule without any limits has created.
+int createCoroutineWithHook(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    const bool isPaused = lua_gethook(L) == nullptr;
+    if (isPaused) {
+        lua_sethook(L, limitHook, LUA_MASKCOUNT, kHookInterval);
+    }
+    lua_settop(L, 1);
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    lua_call(L, 1, 1);
+    if (isPaused) {
+        lua_sethook(L, nullptr, 0, 0);
+    }
+    return 1;
+}
 } // namespace
 
 namespace fastrules {
@@ -472,22 +504,54 @@ void LuaEngine::setupEnvironment() {
 
     // Set up the timeout hook on the Lua state
     auto* L = backend_->state();
-    lua_sethook(
-        L,
-        [](lua_State* L2, lua_Debug* ar) {
-            (void)ar;
-            (void)L2;
-            if (g_stopToken != nullptr && g_stopToken->stop_requested()) {
-                g_interrupted = true;
-                interruptLua(L2, "execution cancelled");
-            }
-            // Check if deadline has been exceeded
-            if (g_deadline != nullptr && std::chrono::steady_clock::now() > *g_deadline) {
-                interruptLua(L2, "execution timed out");
-            }
-        },
-        LUA_MASKCOUNT, 1000);
+    lua_sethook(L, limitHook, LUA_MASKCOUNT, kHookInterval);
+    isHookPaused_ = false;
+
+    lua_getglobal(L, "coroutine");
+    for (const char* name : {"create", "wrap"}) {
+        lua_getfield(L, -1, name);
+        lua_pushcclosure(L, createCoroutineWithHook, 1);
+        lua_setfield(L, -2, name);
+    }
+    lua_pop(L, 1);
 }
+
+/// Pauses the hook while code without a timeout or stop token runs: with a hook, Lua
+/// does extra work for every instruction. Another hook in its place, such as that of
+/// the sandbox, stays.
+class LuaEngine::HookScope {
+  public:
+    HookScope(LuaEngine& engine, bool isNeeded) : engine_(engine), wasPaused_(engine.isHookPaused_) {
+        set(!isNeeded);
+    }
+    ~HookScope() {
+        set(wasPaused_);
+    }
+    HookScope(const HookScope&) = delete;
+    HookScope& operator=(const HookScope&) = delete;
+    HookScope(HookScope&&) = delete;
+    HookScope& operator=(HookScope&&) = delete;
+
+  private:
+    void set(bool paused) {
+        if (paused == engine_.isHookPaused_) {
+            return;
+        }
+        lua_State* L = engine_.backend_->state();
+        if (lua_gethook(L) != (paused ? limitHook : nullptr)) {
+            return;
+        }
+        if (paused) {
+            lua_sethook(L, nullptr, 0, 0);
+        } else {
+            lua_sethook(L, limitHook, LUA_MASKCOUNT, kHookInterval);
+        }
+        engine_.isHookPaused_ = paused;
+    }
+
+    LuaEngine& engine_;
+    bool wasPaused_;
+};
 
 int LuaEngine::contextGetResult(lua_State* L) {
     if (currentContext_ == nullptr) {
@@ -603,10 +667,16 @@ class LuaEngine::Run {
                && engine.setScope_->depth_ == engine.runDepth_) {
             engine.unsetScope();
         }
+        if (scope_ != nullptr && scope_->isSet_ && scope_->isChanged_) {
+            engine.backend_->setContextFunction(&LuaEngine::contextGetResult);
+            engine.backend_->restoreParameters();
+            scope_->isChanged_ = false;
+        }
         if (scope_ == nullptr || !scope_->isSet_) {
             engine.setParameters(parameters);
             if (scope_ != nullptr) {
                 scope_->isSet_ = true;
+                scope_->isChanged_ = false;
                 scope_->depth_ = engine.runDepth_;
                 scope_->below_ = engine.setScope_;
                 engine.setScope_ = scope_;
@@ -622,7 +692,7 @@ class LuaEngine::Run {
         if (scope_ == nullptr) {
             engine_.backend_->endRun();
         } else if (!keepsParameters_) {
-            engine_.unsetScope();
+            scope_->isChanged_ = true;
         }
         currentContext_ = previousContext_;
     }
@@ -945,6 +1015,7 @@ std::optional<int> LuaEngine::compileCoroutine(const std::string& expression) {
         ref = nextRefId_++;
         backendId = makeBackendId(ref);
         backend_->compileExpression(backendId, expression);
+        const HookScope hook(*this, true); // the coroutine keeps it
         handle = backend_->createCoroutine(backendId);
         if (!handle) {
             throw RuleCompilationException("Failed to create coroutine from compiled expression");
@@ -1002,17 +1073,13 @@ bool LuaEngine::runCompiled(int ref, bool isAction, const std::vector<RuleParame
                             std::optional<std::chrono::milliseconds> timeout, const std::stop_token& stopToken) {
     std::scoped_lock<std::recursive_mutex> luaLock(luaStateMutex_);
 
-    int handle = 0;
-    std::shared_ptr<const ChunkInfo> info;
-    {
-        std::shared_lock<std::shared_mutex> lock(registryMutex_);
-        const auto it = chunks_.find(ref);
-        if (it == chunks_.end()) {
-            throw RuleExecutionException(isAction ? "Invalid action reference" : "Invalid expression reference");
-        }
-        handle = it->second.handle;
-        info = it->second.info;
+    // Changes of chunks_ hold the Lua mutex as well, so that is enough to read it.
+    const auto it = chunks_.find(ref);
+    if (it == chunks_.end()) {
+        throw RuleExecutionException(isAction ? "Invalid action reference" : "Invalid expression reference");
     }
+    const int handle = it->second.handle;
+    const std::shared_ptr<const ChunkInfo> info = it->second.info;
 
     // Without a timeout the guard keeps the deadline that is already in effect,
     // so that an enclosing rule keeps its timeout across nested calls.
@@ -1023,6 +1090,7 @@ bool LuaEngine::runCompiled(int ref, bool isAction, const std::vector<RuleParame
         deadline = std::chrono::steady_clock::now() + *timeout;
         g_deadline = &*deadline;
     }
+    const HookScope hook(*this, g_deadline != nullptr || g_stopToken != nullptr);
 
     bool result = true;
     std::exception_ptr error;
@@ -1097,6 +1165,7 @@ std::optional<std::any> LuaEngine::await(int ref, const std::vector<RuleParamete
 }
 
 void LuaEngine::releaseRef(int ref) {
+    std::lock_guard<std::recursive_mutex> luaLock(luaStateMutex_);
     std::lock_guard<std::shared_mutex> lock(registryMutex_);
     auto it = chunks_.find(ref);
     if (it != chunks_.end()) {

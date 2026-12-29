@@ -4,16 +4,26 @@
 // that they all treat failed dependencies and cancellation the same way.
 
 #include "dependency.hpp"
+#include "fastrules/logger.hpp"
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
 
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
 
 namespace fastrules::detail {
+
+/// The logger of one run, asked only once for what it logs: even a call that logs
+/// nothing takes noticeable time compared to a rule.
+struct RunLog {
+    std::shared_ptr<spdlog::logger> logger = fastrules::logger();
+    bool info = logger->should_log(spdlog::level::info) || logger->should_backtrace();
+    bool debug = logger->should_log(spdlog::level::debug) || logger->should_backtrace();
+};
 
 /// The result of a rule that did not run.
 inline RuleResult skippedResult(const Rule& rule, const std::string& reason, bool cancelled = false) {
@@ -28,17 +38,24 @@ inline RuleResult skippedResult(const Rule& rule, const std::string& reason, boo
     return result;
 }
 
-/// Decide whether a rule whose dependencies have finished may run.
-/// @return the result to report instead, or nullopt if the rule should run
-inline std::optional<RuleResult> resultWithoutRunning(const Rule& rule, const RuleContext& context,
+/// As below, for a rule whose dependency is known.
+/// @param isDependencyMet Whether it succeeded, or the rule has none
+inline std::optional<RuleResult> resultWithoutRunning(const Rule& rule, bool isDependencyMet,
                                                       const std::stop_token& stopToken) {
     if (stopToken.stop_requested()) {
         return skippedResult(rule, "Cancelled before the rule started", true);
     }
-    if (hasDependency(rule) && !hasDependencySucceeded(rule, context)) {
+    if (!isDependencyMet) {
         return skippedResult(rule, "Dependency failed: " + dependencyText(rule));
     }
     return std::nullopt;
+}
+
+/// Decide whether a rule whose dependencies have finished may run.
+/// @return the result to report instead, or nullopt if the rule should run
+inline std::optional<RuleResult> resultWithoutRunning(const Rule& rule, const RuleContext& context,
+                                                      const std::stop_token& stopToken) {
+    return resultWithoutRunning(rule, !hasDependency(rule) || hasDependencySucceeded(rule, context), stopToken);
 }
 
 } // namespace fastrules::detail

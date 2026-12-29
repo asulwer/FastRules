@@ -36,6 +36,7 @@
 
 #include <any>
 #include <atomic>
+#include <memory>
 #include <optional>
 #include <shared_mutex>
 #include <string>
@@ -132,8 +133,15 @@ class RuleContext {
      *
      * Used by Workflow, so that results nobody asks for are not copied. The list may
      * grow, but must not be changed otherwise, and must outlive this object.
+     *
+     * @param results The list. Results count only after markFinished().
      */
     void follow(const std::vector<RuleResult>& results);
+
+    /// @brief Tell how many results of the followed list are complete
+    void markFinished(std::size_t count) noexcept {
+        finishedCount_.store(count, std::memory_order_release);
+    }
 
     /// @brief Whether the rule with this name has run and succeeded
     [[nodiscard]] bool hasSucceeded(const std::string& ruleName) const;
@@ -255,13 +263,22 @@ class RuleContext {
     void clear();
 
   private:
-    /// @brief Map of rule names to their results
-    mutable std::unordered_map<std::string, RuleResult> results_;
+    struct Maps {
+        std::unordered_map<std::string, RuleResult> results; ///< By rule name
+        std::unordered_map<int, Outcome> outcomes;           ///< How a rule ended, by rule id
+        std::unordered_map<std::string, std::any> variables; ///< By variable name
+    };
+    /// Null until something is stored: most workflows need no context, and creating the
+    /// maps takes as long as a small rule.
+    mutable std::unique_ptr<Maps> maps_;
 
-    /// @brief Map of rule ids to how the rule ended
-    mutable std::unordered_map<int, Outcome> outcomes_;
+    /// The maps for reading. The caller holds the mutex.
+    [[nodiscard]] const Maps& maps() const;
+    /// The maps for writing. The caller holds the mutex exclusively.
+    [[nodiscard]] Maps& mutableMaps() const;
 
     std::atomic<const std::vector<RuleResult>*> followed_ = nullptr; ///< See follow()
+    std::atomic<std::size_t> finishedCount_ = 0;                     ///< How many of them are complete
     mutable std::size_t followedCount_ = 0;                          ///< How many of them are in the maps
 
     /// Copy the new results of the followed list. The caller holds the mutex exclusively.
@@ -270,9 +287,6 @@ class RuleContext {
     void storeTopLevel(const RuleResult& result) const;
     /// Lock for reading, after catching up.
     [[nodiscard]] std::shared_lock<std::shared_mutex> lockForReading() const;
-
-    /// @brief Map of variable names to values
-    std::unordered_map<std::string, std::any> variables_;
 
     /// @brief Last error (rule name, message)
     std::optional<std::pair<std::string, std::string>> lastError_;

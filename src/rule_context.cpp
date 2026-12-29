@@ -42,9 +42,7 @@ namespace fastrules {
 
 RuleContext::RuleContext(const RuleContext& other) {
     const auto lock = other.lockForReading();
-    results_ = other.results_;
-    outcomes_ = other.outcomes_;
-    variables_ = other.variables_;
+    maps_ = other.maps_ ? std::make_unique<Maps>(*other.maps_) : nullptr;
     lastError_ = other.lastError_;
 }
 
@@ -58,14 +56,25 @@ RuleContext& RuleContext::operator=(const RuleContext& other) {
         std::unique_lock thisLock(mutex_, std::defer_lock);
         std::lock(otherLock, thisLock);
 
-        results_ = other.results_;
-        outcomes_ = other.outcomes_;
+        maps_ = other.maps_ ? std::make_unique<Maps>(*other.maps_) : nullptr;
         followed_ = nullptr;
+        finishedCount_ = 0;
         followedCount_ = 0;
-        variables_ = other.variables_;
         lastError_ = other.lastError_;
     }
     return *this;
+}
+
+const RuleContext::Maps& RuleContext::maps() const {
+    static const Maps kEmpty;
+    return maps_ ? *maps_ : kEmpty;
+}
+
+RuleContext::Maps& RuleContext::mutableMaps() const {
+    if (!maps_) {
+        maps_ = std::make_unique<Maps>();
+    }
+    return *maps_;
 }
 
 // ========================================================================
@@ -88,9 +97,10 @@ void RuleContext::setResult(const std::string& ruleName, const RuleResult& resul
 }
 
 void RuleContext::store(const std::string& ruleName, const RuleResult& result) const {
-    results_[ruleName] = result;
+    Maps& maps = mutableMaps();
+    maps.results[ruleName] = result;
     if (result.ruleId != 0) {
-        Outcome& outcome = outcomes_[result.ruleId];
+        Outcome& outcome = maps.outcomes[result.ruleId];
         if (!outcome.isTopLevel) {
             outcome.ruleName = result.ruleName;
             outcome.success = result.isSuccess();
@@ -100,7 +110,7 @@ void RuleContext::store(const std::string& ruleName, const RuleResult& result) c
 
 void RuleContext::storeTopLevel(const RuleResult& result) const {
     if (result.ruleId != 0) {
-        outcomes_[result.ruleId] = {result.ruleName, result.isSuccess(), true};
+        mutableMaps().outcomes[result.ruleId] = {result.ruleName, result.isSuccess(), true};
     }
 }
 
@@ -111,13 +121,15 @@ void RuleContext::markTopLevel(const RuleResult& result) {
 
 void RuleContext::follow(const std::vector<RuleResult>& results) {
     std::unique_lock lock(mutex_);
+    finishedCount_ = 0;
     followed_ = &results;
     followedCount_ = 0;
 }
 
 void RuleContext::catchUp() const {
     const std::vector<RuleResult>* followed = followed_;
-    for (; followed != nullptr && followedCount_ < followed->size(); ++followedCount_) {
+    const std::size_t finished = finishedCount_.load(std::memory_order_acquire);
+    for (; followed != nullptr && followedCount_ < finished; ++followedCount_) {
         const RuleResult& result = (*followed)[followedCount_];
         // As in Rule::resultKey()
         store(result.ruleName.empty() ? "#" + std::to_string(result.ruleId) : result.ruleName, result);
@@ -135,20 +147,23 @@ std::shared_lock<std::shared_mutex> RuleContext::lockForReading() const {
 
 bool RuleContext::hasSucceeded(const std::string& ruleName) const {
     const auto lock = lockForReading();
-    const auto it = results_.find(ruleName);
-    return it != results_.end() && it->second.isSuccess();
+    const auto& results = maps().results;
+    const auto it = results.find(ruleName);
+    return it != results.end() && it->second.isSuccess();
 }
 
 bool RuleContext::hasSucceeded(int topLevelRuleId) const {
     const auto lock = lockForReading();
-    const auto it = outcomes_.find(topLevelRuleId);
-    return it != outcomes_.end() && it->second.isTopLevel && it->second.success;
+    const auto& outcomes = maps().outcomes;
+    const auto it = outcomes.find(topLevelRuleId);
+    return it != outcomes.end() && it->second.isTopLevel && it->second.success;
 }
 
 std::optional<RuleContext::Outcome> RuleContext::getOutcome(int ruleId) const {
     const auto lock = lockForReading();
-    const auto it = outcomes_.find(ruleId);
-    return it == outcomes_.end() ? std::nullopt : std::optional(it->second);
+    const auto& outcomes = maps().outcomes;
+    const auto it = outcomes.find(ruleId);
+    return it == outcomes.end() ? std::nullopt : std::optional(it->second);
 }
 
 /**
@@ -162,8 +177,9 @@ std::optional<RuleContext::Outcome> RuleContext::getOutcome(int ruleId) const {
  */
 std::optional<RuleResult> RuleContext::getResult(const std::string& ruleName) const {
     const auto lock = lockForReading();
-    auto it = results_.find(ruleName);
-    if (it != results_.end()) {
+    const auto& results = maps().results;
+    auto it = results.find(ruleName);
+    if (it != results.end()) {
         return it->second;
     }
     return std::nullopt;
@@ -180,7 +196,7 @@ std::optional<RuleResult> RuleContext::getResult(const std::string& ruleName) co
  */
 bool RuleContext::hasResult(const std::string& ruleName) const {
     const auto lock = lockForReading();
-    return results_.contains(ruleName);
+    return maps().results.contains(ruleName);
 }
 
 /**
@@ -194,7 +210,7 @@ bool RuleContext::hasResult(const std::string& ruleName) const {
  */
 void RuleContext::setVariable(const std::string& name, std::any value) {
     std::unique_lock lock(mutex_);
-    variables_[name] = std::move(value);
+    mutableMaps().variables[name] = std::move(value);
 }
 
 /**
@@ -208,8 +224,9 @@ void RuleContext::setVariable(const std::string& name, std::any value) {
  */
 std::optional<std::any> RuleContext::getVariable(const std::string& name) const {
     std::shared_lock lock(mutex_);
-    auto it = variables_.find(name);
-    if (it != variables_.end()) {
+    const auto& variables = maps().variables;
+    auto it = variables.find(name);
+    if (it != variables.end()) {
         return it->second;
     }
     return std::nullopt;
@@ -223,11 +240,9 @@ std::optional<std::any> RuleContext::getVariable(const std::string& name) const 
  */
 void RuleContext::clear() {
     std::unique_lock lock(mutex_);
-    results_.clear();
-    outcomes_.clear();
+    maps_.reset();
     followed_ = nullptr;
     followedCount_ = 0;
-    variables_.clear();
 }
 
 /**

@@ -228,6 +228,10 @@ class LuaBackend {
     /// kept a reference to an object parameter can no longer reach the object.
     virtual void endRun() = 0;
 
+    /// @brief Give the parameters set since the last beginRun() their values again, after
+    /// Lua code that may have changed them
+    virtual void restoreParameters() = 0;
+
     /// @brief Set the global `context` to the table with this getResult function
     virtual void setContextFunction(int (*getResult)(lua_State*)) = 0;
 
@@ -404,7 +408,7 @@ class LuaBackend {
     /**
      * @brief Set a rule parameter as a global, until endRun()
      *
-     * The name must stay valid until then.
+     * The name and the value must stay valid until then.
      *
      * @param name The variable name
      * @param value The value; a pointer to a registered type gives access to its members
