@@ -94,6 +94,7 @@ struct RuleResult {
     std::vector<RuleResult> childResults;
     bool timedOut = false;
     bool cancelled = false;
+    bool conditionNotMet = false;  // the expression was false; not an error
 
     [[nodiscard]] bool isSuccess() const noexcept;
 };

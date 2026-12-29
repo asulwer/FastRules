@@ -8,11 +8,22 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.28-1] - 2026-12-28
+
+### Added
+- `RuleResult::conditionNotMet` tells a rule whose expression was false from one that
+  failed with an error.
+
 ### Changed
 - A workflow runs about twice as fast: 41 instead of 80 µs for 13 rules with a registered
   object. It sets the parameters once instead of for every condition and action, unless a
   rule may have changed them, and copies results only when another rule needs them.
 - `LuaBackend`: `setOptionalNames` is separate from `beginRun`.
+
+### Fixed
+- An exception from a method of a registered type fails the rule with its message. It used
+  to escape through Lua, and after about 200 of them every rule on that engine failed with
+  "C stack overflow".
 
 ## [2026.12.28] - 2026-12-28
 

@@ -16,6 +16,12 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.28-1] - 2026-12-28
+
+An exception from a method of a registered type fails the rule instead of making the engine
+unusable after a while. Workflows run about twice as fast, and a result tells whether the
+condition was false or something went wrong.
+
 ## [2026.12.28] - 2026-12-28
 
 Mistakes in rules are errors that name the rule, the type and the field, and rules run about

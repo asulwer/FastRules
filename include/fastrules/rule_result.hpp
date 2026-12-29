@@ -219,6 +219,14 @@ struct RuleResult {
      */
     bool cancelled = false;
 
+    /**
+     * @brief Whether this rule failed only because its expression was false
+     *
+     * Tells an ordinary "no" from an error; exception is set for both. A parent that
+     * fails because of a child has this set in the child's entry of childResults.
+     */
+    bool conditionNotMet = false;
+
     // ========================================================================
     // Query Methods
     // ========================================================================
