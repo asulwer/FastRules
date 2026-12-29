@@ -31,6 +31,15 @@ set(ENV{SOURCE_DATE_EPOCH} 1767312000)
 fastrules_get_project_version("${work}" version)
 expect("midnight" "${version}" "1.0.260102.0")
 
+# 0101 and 1001: only the zeros at the start go.
+set(ENV{SOURCE_DATE_EPOCH} 1767315660)
+fastrules_get_project_version("${work}" version)
+expect("one minute past one" "${version}" "1.0.260102.101")
+set(ENV{SOURCE_DATE_EPOCH} 1767348060)
+fastrules_get_project_version("${work}" version)
+expect("one minute past ten" "${version}" "1.0.260102.1001")
+set(ENV{SOURCE_DATE_EPOCH} 1767312000)
+
 # The commit wins over the clock, whatever its time zone.
 find_program(GIT git REQUIRED)
 function(git)
