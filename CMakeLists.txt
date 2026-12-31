@@ -324,6 +324,10 @@ if(FASTRULES_BUILD_TESTS)
     target_compile_definitions(fastrules_tests PRIVATE FASTRULES_CMAKE_VERSION="${PROJECT_VERSION}")
     add_test(NAME version_generation
         COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_version.cmake")
+    add_test(NAME release_naming
+        COMMAND ${CMAKE_COMMAND} "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_release.cmake")
+    set_tests_properties(release_naming PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
 
     # === Coverage target (created with tests) ===
     if(MSVC)

@@ -301,13 +301,19 @@ Test categories:
 
 Maintainers only:
 
-1. Update CHANGELOG.md
-2. Tag `master` with the date: `git tag 2026.12.23`, or `2026.12.23-1` for another release
-   on the same day
-3. Push the tag: `git push origin 2026.12.23`. GitHub builds the release.
+A release is named exactly like its version, such as `1.0.261231.2110`. That is the time (UTC)
+of its commit, `1.0.<yyMMdd>.<HHmm>`; see `cmake/Version.cmake`. Never write one by hand.
 
-There is no version number to update. It is generated from the time of the commit (UTC), as
-`1.0.<yyMMdd>.<HHmm>`; see `cmake/Version.cmake`.
+1. In the pull request, describe the release under `## [Unreleased]` in `CHANGELOG.md`, and
+   under a new heading `## [Next release]` in `docs/changelog.md`. Commit that.
+2. As the last commit, run `cmake -P cmake/PrepareRelease.cmake`. It puts the version in both
+   headings, and makes the commit with that time.
+3. Merge the pull request with a merge commit.
+4. Tag the commit from step 2, not the merge, with the two commands it printed. GitHub checks
+   the name and builds the release.
+
+If the pull request needs another commit after step 2, remove that commit first and run the
+script again at the end. Releases up to `2026.12.31-3` were named by date.
 
 ## Questions?
 

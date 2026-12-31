@@ -9,12 +9,19 @@ nav_order: 18
 All notable changes to FastRules are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
+and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Releases are named like their version;
+up to 2026.12.31-3 they were named by date. Up to 0.2.0 versions followed
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
+
+## [Next release]
+
+Releases are now named exactly like their version, so that you can see which one you use. For
+`GIT_TAG`, write the version. Older releases keep their names. The library is the same as in
+2026.12.31-3.
 
 ## [2026.12.31-3] - 2026-12-31
 

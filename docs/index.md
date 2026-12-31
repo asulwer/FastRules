@@ -125,7 +125,7 @@ include(FetchContent)
 FetchContent_Declare(
     fastrules
     GIT_REPOSITORY https://github.com/asulwer/fastrules.git
-    GIT_TAG master  # or the tag of a release, such as 2026.12.23
+    GIT_TAG master  # or a release: https://github.com/asulwer/FastRules/releases
 )
 FetchContent_MakeAvailable(fastrules)
 

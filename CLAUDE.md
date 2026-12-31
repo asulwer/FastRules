@@ -198,8 +198,9 @@ on GCC/Clang/MSVC `/W4`), clang-format clean, and `CHANGELOG.md` updated under
 
 **Versions** are `1.0.<yyMMdd>.<HHmm>`, the UTC time of the checked-out commit, in the
 format of RoslynRules. `cmake/Version.cmake` generates them; never write one by hand.
-`<fastrules/version.hpp>` is generated from it. Releases are tagged by date, such as
-`2026.12.23` or `2026.12.23-1`.
+`<fastrules/version.hpp>` is generated from it. A release is named exactly like its
+version. `cmake -P cmake/PrepareRelease.cmake` makes its commit, the last one of the pull
+request; tag that one, not the merge. See "Release Process" in `docs/contributing.md`.
 
 ## Git Workflow for This Repo
 

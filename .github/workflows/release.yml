@@ -1,12 +1,12 @@
 name: Release
 
-# Releases are tagged by date, like RoslynRules: 2026.12.23, or 2026.12.23-1 for
-# another one on the same day. The version comes from the tagged commit instead
-# (see cmake/Version.cmake), so building the tag yourself gives the same version.
+# A release is named exactly like its version, such as 1.0.261231.2110, which is the time of
+# the tagged commit (see cmake/Version.cmake). cmake/PrepareRelease.cmake makes that
+# commit. Up to 2026.12.31-3 they were named by date.
 on:
   push:
     tags:
-      - '20[0-9][0-9].*'
+      - '[0-9]+.[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check that the release is named like its version
+        run: cmake "-DTAG=$GITHUB_REF_NAME" -P cmake/CheckRelease.cmake
 
       - name: Install dependencies
         run: |
@@ -49,8 +52,6 @@ jobs:
         with:
           name: ${{ github.ref_name }}
           body: |
-            Version ${{ env.VERSION }}
-
             The archive holds the headers and static libraries for Linux x64 with the JSON and
             XML extensions. To use it, see
             [Getting Started](https://asulwer.github.io/FastRules/getting_started.html#package-managers).
