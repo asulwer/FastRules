@@ -16,6 +16,11 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.31-3] - 2026-12-31
+
+Errors from compiling a rule give its name as well as its id:
+`Rule 'adult' (id 2): Failed to compile expression`.
+
 ## [2026.12.31-2] - 2026-12-31
 
 An expression that changes something, such as `x = 1`, is refused with an error that says so:
