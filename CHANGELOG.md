@@ -8,6 +8,17 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.31] - 2026-12-31
+
+Only the documentation changed.
+
+### Added
+- A section on failed rules in `docs/concepts.md`: `execute` does not throw, and
+  `conditionNotMet` tells an expression that was false from an error.
+
+### Fixed
+- Two examples in the documentation reported an expression that was false as an error.
+
 ## [2026.12.29-1] - 2026-12-29
 
 ### Removed
