@@ -16,6 +16,20 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.31-1] - 2026-12-31
+
+Rules run faster, above all those with child rules, with functions such as `inRange`, and on
+several threads. The DB extension works with SQL Server as well.
+
+Before you update:
+
+- The DB extension is only built if you choose a database: set `FASTRULES_DB_BACKEND`, for
+  example to `sqlite3`, which was the default. The vcpkg features `db` and `postgresql` have
+  new names, and you no longer need to give them. See the
+  [Database Extension](extensions/db.md#choosing-a-database).
+- Giving the same parameter name twice is an error.
+- LuaBridge3 is gone. If your build downloads it for FastRules, remove that.
+
 ## [2026.12.31] - 2026-12-31
 
 Only the documentation changed. [When a Rule Fails](concepts.md#when-a-rule-fails) explains how

@@ -24,8 +24,8 @@ Opens a fresh Lua state with sandboxed environment (base, string, table, math, c
 Register C++ structs for field access in Lua expressions.
 
 ```cpp
-template<typename T>
-void registerType(const std::string& name, std::vector<TypeField> fields);
+template<typename T, typename Registrar>
+void registerType(const std::string& name, Registrar registrar);
 ```
 
 **Example:**
@@ -37,19 +37,18 @@ struct Customer {
     double balance;
 };
 
-engine.registerType<Customer>("Customer", {
-    {"name",     offsetof(Customer, name),     "string"},
-    {"age",      offsetof(Customer, age),      "int"},
-    {"balance",  offsetof(Customer, balance),  "double"}
+engine.registerType<Customer>("Customer", [](auto& reg) {
+    reg.bind("name", &Customer::name);
+    reg.bind("age", &Customer::age);
+    reg.bind("balance", &Customer::balance);
 });
 
 // In Lua: customer.age >= 18 and customer.balance >= 1000
 ```
 
-**Fields:**
-- `name` — field name exposed to Lua
-- `offset` — byte offset from struct base (`offsetof`)
-- `luaType` — primitive type tag ("int", "double", "string", "bool")
+The registrar gets an object with two functions:
+- `bind(name, &Type::field)` — rules can read and set the field
+- `method(name, &Type::function)` — rules can call it: `customer:isPremium()`
 
 Fields can be whole numbers of any size, such as `int`, `short` or `int64_t`, `double`,
 `float`, `bool`, `std::string` and registered enums. Other types do not compile.

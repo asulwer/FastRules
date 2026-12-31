@@ -103,9 +103,9 @@ params.emplace_back("customer", &customer);
 ```cpp
 struct Customer { int age; std::string name; };
 
-engine.registerType<Customer>("Customer", {
-    {"age",  offsetof(Customer, age),  "int"},
-    {"name", offsetof(Customer, name), "string"}
+engine.registerType<Customer>("Customer", [](auto& reg) {
+    reg.bind("age", &Customer::age);
+    reg.bind("name", &Customer::name);
 });
 ```
 

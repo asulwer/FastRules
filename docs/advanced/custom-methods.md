@@ -49,17 +49,17 @@ struct Customer {
 ```cpp
 fastrules::LuaEngine engine;
 
-engine.registerType<Customer>("Customer", [](auto& ut) {
+engine.registerType<Customer>("Customer", [](auto& reg) {
     // Fields — read/write in both expressions and actions
-    ut["name"]      = &Customer::name;
-    ut["age"]       = &Customer::age;
-    ut["processed"] = &Customer::processed;
-    ut["balance"]   = &Customer::balance;
+    reg.bind("name", &Customer::name);
+    reg.bind("age", &Customer::age);
+    reg.bind("processed", &Customer::processed);
+    reg.bind("balance", &Customer::balance);
 
     // Methods — callable from Lua
-    ut["isPremium"]  = &Customer::isPremium;
-    ut["getTier"]    = &Customer::getTier;
-    ut["addBalance"] = &Customer::addBalance;
+    reg.method("isPremium", &Customer::isPremium);
+    reg.method("getTier", &Customer::getTier);
+    reg.method("addBalance", &Customer::addBalance);
 });
 ```
 
@@ -82,7 +82,7 @@ rule->action = R"(
 ### Passing to Workflow
 
 ```cpp
-Customer customer{"Alice", 25, false, true, 100.0};
+Customer customer{"Alice", 25, false, 100.0};
 
 std::vector<fastrules::RuleParameter> params;
 // Pass pointer — Lua can mutate the original C++ object

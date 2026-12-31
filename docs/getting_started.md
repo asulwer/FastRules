@@ -242,9 +242,9 @@ struct Point {
     double y;
 };
 
-engine.registerType<Point>("Point", {
-    {"x", offsetof(Point, x), "double"},
-    {"y", offsetof(Point, y), "double"}
+engine.registerType<Point>("Point", [](auto& reg) {
+    reg.bind("x", &Point::x);
+    reg.bind("y", &Point::y);
 });
 
 Rule rule;
