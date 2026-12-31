@@ -3,10 +3,18 @@
 All notable changes to FastRules will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
+and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Releases are named like their version;
+up to 2026.12.31-3 they were named by date. Up to 0.2.0 versions followed
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.0.261231.2019] - 2026-12-31
+
+### Changed
+- A release is named exactly like its version: the tag, the title and the heading here. Before,
+  it was named by date, such as 2026.12.31-3 for version 1.0.261231.2010. Older releases keep
+  their names.
 
 ## [2026.12.31-3] - 2026-12-31
 

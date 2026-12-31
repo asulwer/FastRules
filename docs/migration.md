@@ -239,7 +239,7 @@ Pin to specific version in CMake:
 FetchContent_Declare(
     fastrules
     GIT_REPOSITORY https://github.com/asulwer/fastrules.git
-    GIT_TAG 2026.12.23  # The tag of a release, or a commit hash
+    GIT_TAG <version>  # The name of a release, or a commit hash
 )
 ```
 
