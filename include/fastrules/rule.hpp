@@ -102,7 +102,7 @@ namespace fastrules {
 class LuaEngine;
 class RuleContext;
 namespace detail {
-struct RunLog;
+struct RunState;
 }
 
 // ============================================================================
@@ -815,7 +815,7 @@ class Rule {
     /// but not of its children, in another way: see RuleContext::follow().
     /// @param result Must be a new one
     void run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-             const std::stop_token& stopToken, bool storesResult, const detail::RunLog& runLog, RuleResult& result);
+             const std::stop_token& stopToken, bool storesResult, detail::RunState& state, RuleResult& result);
 
     /**
      * @brief Execute all child rules
@@ -826,7 +826,7 @@ class Rule {
      */
     std::vector<RuleResult> executeChildRules(LuaEngine& engine, RuleContext& context,
                                               const std::vector<RuleParameter>& parameters,
-                                              const std::stop_token& stopToken, const detail::RunLog& runLog);
+                                              const std::stop_token& stopToken, detail::RunState& state);
 
     /**
      * @brief Set failure status on a RuleResult

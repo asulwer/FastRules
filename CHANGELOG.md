@@ -8,6 +8,14 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Performance
+- Rules run faster: a small rule by about a fifth, rules with child rules and the built-in
+  functions, such as `inRange` and `startsWith`, two to three times as fast.
+- Workflows on several threads no longer slow each other down. The performance counters
+  are now updated when a workflow ends, or after a millisecond, instead of after every rule.
+- On Windows, building with the tests no longer turns off the optimizer for the library,
+  which made rules take twice as long.
+
 ### Added
 - The DB extension works with SQL Server, through ODBC: `FASTRULES_DB_BACKEND=odbc`. It
   needs SOCI 4.1.
@@ -29,11 +37,14 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
   Code that only uses `LuaEngine` is not affected.
 
 ### Removed
+- `LuaBackend::registerPredicate` and `getPredicate`, which only the built-in functions used.
 - LuaBridge3. It was downloaded and installed, but nothing used it. The CMake option
   `FASTRULES_LUA_BACKEND`, which had one value, and the macro `FASTRULES_USE_LUABRIDGE3`
   are gone as well.
 
 ### Fixed
+- `contains(table, value)` works for lists. It failed with an error for every table with
+  numbers as keys.
 - MySQL and MariaDB get table definitions of their own, for rules over 64 KB, names that
   differ only in upper and lower case, and removing a rule from its workflows with it.
   They are still not tested. Tables that already exist keep their old definition.

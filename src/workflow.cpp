@@ -34,6 +34,7 @@
 #include "fastrules/workflow.hpp"
 #include "fastrules/logger.hpp"
 #include "fastrules/lua_engine.hpp"
+#include "fastrules/performance_counters.hpp"
 #include "fastrules/rule.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/streaming_result.hpp"
@@ -534,19 +535,21 @@ bool Workflow::isCompiled() const noexcept {
 
 std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<RuleParameter>& parameters,
                                           const std::stop_token& stopToken) {
-    const detail::RunLog log;
+    detail::RunState state;
+    state.keepsResults = true;
     if (!isActive) {
-        log.logger->debug("Workflow {} inactive - skipped", id);
+        state.logger->debug("Workflow {} inactive - skipped", id);
         return {};
     }
     if (!compiled_) {
         compile(engine);
+        state.time = std::chrono::steady_clock::now();
     }
 
     std::string workflowName;
-    if (log.info || log.debug) {
+    if (state.info || state.debug) {
         workflowName = !name.empty() ? name : (!description.empty() ? description : std::to_string(id));
-        log.logger->debug("Executing workflow {}", workflowName);
+        state.logger->debug("Executing workflow {}", workflowName);
     }
 
     RuleContext context;
@@ -554,10 +557,11 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
     results.reserve(rules.size());
     context.follow(results);
     const LuaEngine::ParameterScope scope(engine, parameters, context);
+    const PerformanceCounters::Batch counters;
 
     const auto plan = currentPlan();
-    if (log.info) {
-        log.logger->info("Executing {} rules in workflow {}", rules.size(), workflowName);
+    if (state.info) {
+        state.logger->info("Executing {} rules in workflow {}", rules.size(), workflowName);
     }
 
     std::vector<bool> succeeded(plan->dependencies.size(), false); // in the order of the levels
@@ -583,8 +587,9 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
             RuleResult& result = results.emplace_back();
             if (auto skipped = detail::resultWithoutRunning(*rule, isDependencyMet, stopToken)) {
                 result = *std::move(skipped);
+                state.time = result.completedAt;
             } else {
-                rule->run(engine, context, parameters, stopToken, false, log, result);
+                rule->run(engine, context, parameters, stopToken, false, state, result);
             }
             context.markFinished(results.size());
             if (!succeeded.empty()) {
@@ -593,8 +598,8 @@ std::vector<RuleResult> Workflow::execute(LuaEngine& engine, const std::vector<R
         }
     }
 
-    if (log.info) {
-        log.logger->info("Workflow {} executed - {} results", workflowName, results.size());
+    if (state.info) {
+        state.logger->info("Workflow {} executed - {} results", workflowName, results.size());
     }
     return results;
 }

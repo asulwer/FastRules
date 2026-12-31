@@ -351,13 +351,23 @@ void validateChildDependencies(const Rule& rule, const RuleIndex& topLevel) {
     }
 }
 
+/// Make the result of a child rule known to the rules after it.
+void storeChildResult(RuleContext& context, const detail::RunState& state, const Rule& rule, const RuleResult& result) {
+    if (state.keepsResults) {
+        context.addChildResult(result);
+    } else {
+        context.setResult(rule.resultKey(), result);
+    }
+}
+
 /// Store a result and its child results under the keys execute() would use.
-void publishResult(RuleContext& context, const Rule& rule, const RuleResult& result, bool storesOwn = true) {
+void publishResult(RuleContext& context, const detail::RunState& state, const Rule& rule, const RuleResult& result,
+                   bool storesOwn = true) {
     for (std::size_t i = 0; i < result.childResults.size() && i < rule.childRules.size(); ++i) {
-        publishResult(context, *rule.childRules[i], result.childResults[i]);
+        publishResult(context, state, *rule.childRules[i], result.childResults[i]);
     }
     if (storesOwn) {
-        context.setResult(rule.resultKey(), result);
+        storeChildResult(context, state, rule, result);
     }
 }
 
@@ -691,19 +701,19 @@ void Rule::setFailure(RuleResult& result, std::string message, bool wasCached) n
 RuleResult Rule::execute(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
                          const std::stop_token& stopToken) {
     RuleResult result;
-    run(engine, context, parameters, stopToken, true, detail::RunLog(), result);
+    detail::RunState state;
+    run(engine, context, parameters, stopToken, true, state, result);
     return result;
 }
 
 void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RuleParameter>& parameters,
-               const std::stop_token& stopToken, bool storesResult, const detail::RunLog& runLog, RuleResult& result) {
-    const auto& log = runLog.logger;
-    const bool logsInfo = runLog.info;
-    const bool logsDebug = runLog.debug;
-    const std::string idText = name.empty() ? std::to_string(id) : std::string();
-    const std::string& ruleName = name.empty() ? idText : name;
+               const std::stop_token& stopToken, bool storesResult, detail::RunState& state, RuleResult& result) {
+    const auto& log = state.logger;
+    const bool logsInfo = state.info;
+    const bool logsDebug = state.debug;
+    const auto ruleName = [this] { return name.empty() ? std::to_string(id) : name; }; // for messages
     if (logsDebug) {
-        log->trace("Executing rule {}", ruleName);
+        log->trace("Executing rule {}", ruleName());
     }
 
     // Preference: inactive rules are completely skipped - no result, no
@@ -711,7 +721,7 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
     // effect immediately.
     if (!isActive) {
         if (logsDebug) {
-            log->debug("Rule {} inactive - skipped", ruleName);
+            log->debug("Rule {} inactive - skipped", ruleName());
         }
         result.ruleName = name;
         result.ruleId = id;
@@ -740,7 +750,7 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
         }
         if (!cacheKey.has_value()) {
             if (logsDebug) {
-                log->debug("Rule {} not cached: its parameters cannot be used as a cache key", ruleName);
+                log->debug("Rule {} not cached: its parameters cannot be used as a cache key", ruleName());
             }
         }
     }
@@ -752,18 +762,18 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
             if (std::chrono::steady_clock::now() < it->second.expiresAt && it->second.generation == cacheGeneration_) {
                 // Cache hit - return cached result
                 if (logsDebug) {
-                    log->debug("Cache hit for rule {}", ruleName);
+                    log->debug("Cache hit for rule {}", ruleName());
                 }
                 PerformanceCounters::instance().recordExecution(it->second.result->isSuccess(), false, true, false,
                                                                 false);
                 // Dependent rules look the outcome up in the context.
-                publishResult(context, *this, *it->second.result, storesResult);
                 result = *it->second.result;
+                publishResult(context, state, *this, result, storesResult);
                 return;
             }
             // Cache expired or invalidated - remove it
             if (logsDebug) {
-                log->debug("Cache expired or invalidated for rule {}", ruleName);
+                log->debug("Cache expired or invalidated for rule {}", ruleName());
             }
             cache_.erase(it);
         }
@@ -771,12 +781,12 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
 
     result.ruleName = name; // Use human-readable name instead of ID
     result.ruleId = id;     // Set the rule ID
-    const auto startTime = std::chrono::steady_clock::now();
+    const auto startTime = state.time;
     result.executedAt = startTime;
 
     const auto storeResult = [&] {
         if (storesResult) {
-            context.setResult(resultKey(), result);
+            storeChildResult(context, state, *this, result);
         }
     };
 
@@ -800,8 +810,8 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
                 allowed = limiter->isAllowed(name);
             }
             if (!allowed) {
-                log->warn("Rate limit exceeded for rule {}", ruleName);
-                throw RateLimitException("Rate limit exceeded for rule '" + ruleName + "'");
+                log->warn("Rate limit exceeded for rule {}", ruleName());
+                throw RateLimitException("Rate limit exceeded for rule '" + ruleName() + "'");
             }
         }
 
@@ -811,9 +821,9 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
         // Step 1: Execute child rules (bottom-up / bubble-up)
         if (!childRules.empty()) {
             if (logsDebug) {
-                log->debug("Executing {} child rules for rule {}", childRules.size(), ruleName);
+                log->debug("Executing {} child rules for rule {}", childRules.size(), ruleName());
             }
-            result.childResults = executeChildRules(engine, context, parameters, stopToken, runLog);
+            result.childResults = executeChildRules(engine, context, parameters, stopToken, state);
 
             if (std::any_of(result.childResults.begin(), result.childResults.end(),
                             [](const RuleResult& child) { return child.cancelled; })) {
@@ -824,10 +834,10 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
             for (const auto& childResult : result.childResults) {
                 if (!childResult.isSuccess()) {
                     if (logsInfo) {
-                        log->info("Child rule {} failed - parent {} aborted", childResult.ruleName, ruleName);
+                        log->info("Child rule {} failed - parent {} aborted", childResult.ruleName, ruleName());
                     }
                     setFailure(result, "Child rule " + childResult.ruleName + " failed");
-                    result.completedAt = std::chrono::steady_clock::now();
+                    state.time = result.completedAt = std::chrono::steady_clock::now();
                     storeInCache(cacheKey, result);
                     storeResult();
                     return;
@@ -844,11 +854,11 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
             bool exprResult = engine.evaluateExpression(*refs.expression, parameters, context, timeout, stopToken);
             if (!exprResult) {
                 if (logsInfo) {
-                    log->info("Rule {} expression evaluated to false", ruleName);
+                    log->info("Rule {} expression evaluated to false", ruleName());
                 }
                 setFailure(result, "Expression evaluated to false");
                 result.conditionNotMet = true;
-                result.completedAt = std::chrono::steady_clock::now();
+                state.time = result.completedAt = std::chrono::steady_clock::now();
                 storeInCache(cacheKey, result);
                 storeResult();
                 return;
@@ -869,37 +879,37 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
 
         result.success = true;
         if (logsDebug) {
-            log->debug("Rule {} executed successfully", ruleName);
+            log->debug("Rule {} executed successfully", ruleName());
         }
         // Record successful execution
         PerformanceCounters::instance().recordExecution(true, false, false, false, false);
 
     } catch (const RateLimitException& ex) {
-        log->error("Rate limit exception in rule {}: {}", ruleName, ex.what());
+        log->error("Rate limit exception in rule {}: {}", ruleName(), ex.what());
         result.success = false;
         result.exception = RuleException(ex.what());
         context.setLastError(resultKey(), "Rate limit exceeded: " + std::string(ex.what()));
         PerformanceCounters::instance().recordExecution(false, false, false, false, true);
     } catch (const RuleCancelledException& ex) {
-        log->info("Rule {} cancelled: {}", ruleName, ex.what());
+        log->info("Rule {} cancelled: {}", ruleName(), ex.what());
         result.success = false;
         result.cancelled = true;
         result.exception = RuleException(ex.what());
         context.setLastError(resultKey(), "Cancelled: " + std::string(ex.what()));
         PerformanceCounters::instance().recordCancellation();
     } catch (const RuleTimeoutException& ex) {
-        log->error("Timeout in rule {}: {}", ruleName, ex.what());
+        log->error("Timeout in rule {}: {}", ruleName(), ex.what());
         result.success = false;
         result.timedOut = true;
         result.exception = RuleException(ex.what());
         context.setLastError(resultKey(), "Timeout: " + std::string(ex.what()));
         PerformanceCounters::instance().recordExecution(false, false, false, true, false);
     } catch (const RuleException& ex) {
-        log->error("Rule {} exception: {}", ruleName, ex.what());
+        log->error("Rule {} exception: {}", ruleName(), ex.what());
         setFailure(result, ex.what());
         context.setLastError(resultKey(), ex.what());
     } catch (const std::exception& ex) {
-        log->error("Standard exception in rule {}: {}", ruleName, ex.what());
+        log->error("Standard exception in rule {}: {}", ruleName(), ex.what());
         const std::string message = "Rule '" + resultKey() + "': " + ex.what();
         setFailure(result, message);
         context.setLastError(resultKey(), message);
@@ -911,6 +921,7 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
 
     auto endTime = std::chrono::steady_clock::now();
     result.completedAt = endTime;
+    state.time = endTime;
     result.metrics.evaluationCount = 1;
     result.metrics.totalExecutionTime = endTime - startTime;
     if (!result.success) {
@@ -934,7 +945,7 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
 
 std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& context,
                                                 const std::vector<RuleParameter>& parameters,
-                                                const std::stop_token& stopToken, const detail::RunLog& runLog) {
+                                                const std::stop_token& stopToken, detail::RunState& state) {
     // Results stay in declaration order, even when a dependency runs first.
     std::vector<RuleResult> results(childRules.size());
     const ChildPlan plan = planChildren(childRules);
@@ -954,14 +965,15 @@ std::vector<RuleResult> Rule::executeChildRules(LuaEngine& engine, RuleContext& 
         }
 
         if (dependencyMet) {
-            child.run(engine, context, parameters, stopToken, true, runLog, result);
+            child.run(engine, context, parameters, stopToken, true, state, result);
         } else {
             result = detail::skippedResult(child, "Dependency failed: " + detail::dependencyText(child));
+            state.time = result.completedAt;
         }
 
         // A rule that ran has stored its result itself.
         if (result.skipped) {
-            context.setResult(child.resultKey(), result);
+            storeChildResult(context, state, child, result);
         }
     }
 

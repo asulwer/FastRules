@@ -143,6 +143,15 @@ class RuleContext {
         finishedCount_.store(count, std::memory_order_release);
     }
 
+    /**
+     * @brief Store the result of a child rule, if possible without copying it
+     *
+     * While a list is followed, the result stays where it is until somebody asks for
+     * one. It must then not be changed or destroyed before this object is; it may be
+     * inside a list that is moved. Otherwise the same as setResult().
+     */
+    void addChildResult(const RuleResult& result);
+
     /// @brief Whether the rule with this name has run and succeeded
     [[nodiscard]] bool hasSucceeded(const std::string& ruleName) const;
 
@@ -162,6 +171,9 @@ class RuleContext {
      *         top-level rule and a child rule share the id, that of the top-level rule.
      */
     [[nodiscard]] std::optional<Outcome> getOutcome(int ruleId) const;
+
+    /// @brief Look up how a rule ended by its name, without copying its result
+    [[nodiscard]] std::optional<Outcome> getOutcome(const std::string& ruleName) const;
 
     /**
      * @brief Check if a result exists for a rule
@@ -281,8 +293,18 @@ class RuleContext {
     std::atomic<std::size_t> finishedCount_ = 0;                     ///< How many of them are complete
     mutable std::size_t followedCount_ = 0;                          ///< How many of them are in the maps
 
-    /// Copy the new results of the followed list. The caller holds the mutex exclusively.
+    /// The result of a child rule that is not in the maps yet, and how many results of the
+    /// followed list were complete before it: a later result replaces an earlier one.
+    struct ChildResult {
+        std::size_t position;
+        const RuleResult* result;
+    };
+    mutable std::vector<ChildResult> childResults_;
+
+    /// Copy the new results of the followed list and of the child rules. The caller holds
+    /// the mutex exclusively.
     void catchUp() const;
+    void catchUpTo(std::size_t finished) const;
     void store(const std::string& ruleName, const RuleResult& result) const;
     void storeTopLevel(const RuleResult& result) const;
     /// Lock for reading, after catching up.

@@ -763,15 +763,6 @@ class LuaEngine {
     void setupEnvironment();
 
     /**
-     * @brief Register built-in predicate functions
-     *
-     * Registers: isNotNull, isNull, isEmpty, inRange, matchesRegex,
-     * startsWith, endsWith, hasLength, hasMinLength, hasMaxLength,
-     * countEquals, countGreaterThan, countLessThan, contains
-     */
-    void registerPredicates();
-
-    /**
      * @brief Convert a LuaValue to std::any
      *
      * @param value The LuaValue

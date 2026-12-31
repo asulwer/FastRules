@@ -51,6 +51,45 @@ PerformanceCounters& PerformanceCounters::instance() {
 }
 
 // ============================================================================
+// Batches
+// ============================================================================
+
+namespace {
+thread_local PerformanceCounters::Batch* currentBatch = nullptr;
+constexpr std::uint64_t kLongBatchNs = 1'000'000;
+} // namespace
+
+PerformanceCounters::Batch::Batch() noexcept : outer_(currentBatch) {
+    currentBatch = this;
+}
+
+PerformanceCounters::Batch::~Batch() {
+    flush();
+    currentBatch = outer_;
+}
+
+void PerformanceCounters::Batch::flush() noexcept {
+    if (executed_ != 0) {
+        Counters& counters = instance().counters_;
+        counters.totalRulesExecuted.fetch_add(executed_);
+        counters.totalRulesSuccessful.fetch_add(successful_);
+        counters.totalRulesFailed.fetch_add(executed_ - successful_);
+        executed_ = 0;
+        successful_ = 0;
+    }
+    if (timeNs_ != 0) {
+        instance().counters_.totalExecutionTimeNs.fetch_add(timeNs_);
+        timeNs_ = 0;
+    }
+}
+
+void PerformanceCounters::flushBatches() noexcept {
+    for (Batch* batch = currentBatch; batch != nullptr; batch = batch->outer_) {
+        batch->flush();
+    }
+}
+
+// ============================================================================
 // Execution Recording
 // ============================================================================
 
@@ -68,6 +107,11 @@ PerformanceCounters& PerformanceCounters::instance() {
  * @param rateLimited Whether the rule was rate limited
  */
 void PerformanceCounters::recordExecution(bool success, bool skipped, bool cached, bool timedOut, bool rateLimited) {
+    if (currentBatch != nullptr && !skipped && !cached && !timedOut && !rateLimited) {
+        ++currentBatch->executed_;
+        currentBatch->successful_ += success ? 1 : 0;
+        return;
+    }
     counters_.totalRulesExecuted.fetch_add(1);
     if (success)
         counters_.totalRulesSuccessful.fetch_add(1);
@@ -112,7 +156,14 @@ void PerformanceCounters::recordCompile(bool success) {
  * @param duration The execution duration in nanoseconds
  */
 void PerformanceCounters::recordExecutionTime(std::chrono::nanoseconds duration) {
-    counters_.totalExecutionTimeNs.fetch_add(static_cast<uint64_t>(duration.count()));
+    if (currentBatch == nullptr) {
+        counters_.totalExecutionTimeNs.fetch_add(static_cast<uint64_t>(duration.count()));
+        return;
+    }
+    currentBatch->timeNs_ += static_cast<uint64_t>(duration.count());
+    if (currentBatch->timeNs_ >= kLongBatchNs) {
+        currentBatch->flush();
+    }
 }
 
 // ============================================================================
@@ -129,6 +180,7 @@ void PerformanceCounters::recordExecutionTime(std::chrono::nanoseconds duration)
  * @return Counters struct with current metric values
  */
 PerformanceCounters::Counters PerformanceCounters::getCounters() const {
+    flushBatches();
     return counters_;
 }
 
@@ -139,6 +191,7 @@ PerformanceCounters::Counters PerformanceCounters::getCounters() const {
  * Useful for testing or when starting a new measurement period.
  */
 void PerformanceCounters::reset() {
+    flushBatches();
     counters_.totalRulesExecuted.store(0);
     counters_.totalRulesSuccessful.store(0);
     counters_.totalRulesFailed.store(0);
@@ -165,6 +218,7 @@ void PerformanceCounters::reset() {
  * @return Average execution time in milliseconds
  */
 double PerformanceCounters::getAverageExecutionTimeMs() const {
+    flushBatches();
     uint64_t executed = counters_.totalRulesExecuted.load();
     if (executed == 0)
         return 0.0;
@@ -181,6 +235,7 @@ double PerformanceCounters::getAverageExecutionTimeMs() const {
  * @return Success rate as a ratio (0.0 to 1.0)
  */
 double PerformanceCounters::getSuccessRate() const {
+    flushBatches();
     uint64_t executed = counters_.totalRulesExecuted.load();
     if (executed == 0)
         return 0.0;
@@ -197,6 +252,7 @@ double PerformanceCounters::getSuccessRate() const {
  * @return Cache hit rate as a ratio (0.0 to 1.0)
  */
 double PerformanceCounters::getCacheHitRate() const {
+    flushBatches();
     uint64_t executed = counters_.totalRulesExecuted.load();
     if (executed == 0)
         return 0.0;

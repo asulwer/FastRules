@@ -17,12 +17,20 @@
 
 namespace fastrules::detail {
 
-/// The logger of one run, asked only once for what it logs: even a call that logs
-/// nothing takes noticeable time compared to a rule.
-struct RunLog {
+/// What the rules of one run share, all on one thread. The logger is asked only once for
+/// what it logs: even a call that logs nothing takes noticeable time compared to a rule.
+struct RunState {
     std::shared_ptr<spdlog::logger> logger = fastrules::logger();
     bool info = logger->should_log(spdlog::level::info) || logger->should_backtrace();
     bool debug = logger->should_log(spdlog::level::debug) || logger->should_backtrace();
+
+    /// Whether the results stay where they are for as long as the context, so that it can
+    /// refer to those of child rules instead of copying them.
+    bool keepsResults = false;
+
+    /// When the last rule ended, which is when the next one starts. Reading the clock
+    /// takes about a tenth of the time of a small rule.
+    std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
 };
 
 /// The result of a rule that did not run.

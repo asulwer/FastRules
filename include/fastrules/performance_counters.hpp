@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <string>
 
@@ -56,6 +57,33 @@ class PerformanceCounters {
 
     static PerformanceCounters& instance();
 
+    /**
+     * @brief Counts for one run of a workflow, and adds them to the global counters at its end
+     *
+     * All threads share the global counters, so changing them for every rule slows down
+     * rules on several threads. While this exists, what its thread records goes here. It
+     * is added earlier once the rules have taken a millisecond, or if this thread asks
+     * for the counters.
+     */
+    class Batch {
+      public:
+        Batch() noexcept;
+        ~Batch();
+        Batch(const Batch&) = delete;
+        Batch& operator=(const Batch&) = delete;
+        Batch(Batch&&) = delete;
+        Batch& operator=(Batch&&) = delete;
+
+      private:
+        friend class PerformanceCounters;
+        void flush() noexcept;
+
+        std::uint64_t executed_ = 0;
+        std::uint64_t successful_ = 0;
+        std::uint64_t timeNs_ = 0;
+        Batch* outer_; ///< Of a workflow that is running this one from a callback
+    };
+
     // Record events
     void recordExecution(bool success, bool skipped, bool cached, bool timedOut, bool rateLimited);
     void recordCancellation();
@@ -78,6 +106,9 @@ class PerformanceCounters {
     ~PerformanceCounters() = default;
     PerformanceCounters(const PerformanceCounters&) = delete;
     PerformanceCounters& operator=(const PerformanceCounters&) = delete;
+
+    /// Add what this thread has counted so far.
+    static void flushBatches() noexcept;
 
     Counters counters_;
     mutable std::mutex jsonMutex_;

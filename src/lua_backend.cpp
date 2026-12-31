@@ -13,12 +13,6 @@
 
 namespace fastrules {
 
-// Forward declaration of LuaBackend for predicate handler
-class LuaBackend;
-
-// Static helper to call predicates - defined after the class
-static int luaPredicateCallHandler(lua_State* L);
-
 // ============================================================================
 // LuaRegistryValue -- wraps a Lua registry reference as LuaValue
 // ============================================================================
@@ -559,7 +553,6 @@ struct LuaBackend::Impl {
     std::unordered_map<int, lua_State*> coroutines_; // registry ref -> thread
     std::unordered_set<std::string> globals_;
     std::unordered_map<std::string, LuaNativeFunc> nativeFuncs_;
-    std::unordered_map<std::string, LuaPredicateFunc> predicates_;
     std::vector<ActionCallbacks::Handler> actionHandlers_;
     // name -> slot in actionHandlers_. Without this, every bindActions() call
     // appended a fresh copy of every handler and the vector grew without bound.
@@ -684,7 +677,6 @@ void LuaBackend::reset() {
 
     pImpl_->globals_.clear();
     pImpl_->nativeFuncs_.clear();
-    pImpl_->predicates_.clear();
     // Action handler closures live in the old Lua state; clear the backing store
     // too so handler IDs restart from 0 and stale handlers are not retained.
     pImpl_->actionHandlers_.clear();
@@ -987,115 +979,6 @@ void LuaBackend::registerFunction(const std::string& name, LuaNativeFunc func) {
     lua_settable(pImpl_->L, LUA_REGISTRYINDEX);
 }
 
-// Forward declaration of predicate handler
-static int luaPredicateCallHandler(lua_State* L);
-
-// Store predicates in a registry that persists for the lifetime of the backend
-// We use a map from string name to function, stored in a way that's accessible
-// from the C handler
-
-// Global predicate registry - this is a bit of a hack but ensures stability
-// Each backend instance will have its own predicates stored in the Impl
-// and we pass the name through the closure upvalue
-
-void LuaBackend::registerPredicate(const std::string& name, LuaPredicateFunc func) {
-    // Store the predicate function in the predicates map.
-    //
-    // insert_or_assign moves `func` exactly once. The previous
-    // emplace-then-assign form moved it into emplace and, when the key already
-    // existed, moved the now moved-from value again - installing an empty
-    // std::function. Re-registering a predicate therefore silently disabled it:
-    // getPredicate() treats an empty function as absent, so calls to it failed
-    // with "Predicate not found" instead of running.
-    pImpl_->predicates_.insert_or_assign(name, std::move(func));
-
-    // Create a simple Lua C function that will be called
-    // We use a light userdata to store the backend instance pointer
-    // and look up the predicate by name at call time
-    lua_pushstring(pImpl_->L, name.c_str());
-    lua_pushlightuserdata(pImpl_->L, this);
-    lua_pushcclosure(pImpl_->L, luaPredicateCallHandler, 2);
-
-    // Verify we have a function on the stack
-    if (!lua_isfunction(pImpl_->L, -1)) {
-        lua_pop(pImpl_->L, 1);
-        throw std::runtime_error("Failed to create closure for predicate: " + name);
-    }
-
-    lua_setglobal(pImpl_->L, name.c_str());
-
-    // Verify the global was set
-    lua_getglobal(pImpl_->L, name.c_str());
-    if (!lua_isfunction(pImpl_->L, -1)) {
-        lua_pop(pImpl_->L, 1);
-        throw std::runtime_error("Failed to set predicate as global: " + name);
-    }
-    lua_pop(pImpl_->L, 1);
-}
-
-// Static helper to call predicates.
-//
-// luaL_error() does not return - with Lua built as C (the default) it
-// longjmps, which skips the destructors of any C++ object still in scope. So
-// every non-trivial local is confined to an inner scope, the message is copied
-// onto the Lua stack while that scope is still live, and lua_error() is only
-// raised afterwards, when there is nothing left to unwind.
-static int luaPredicateCallHandler(lua_State* L) {
-    // Get the predicate name from upvalue index 1
-    const char* name = lua_tostring(L, lua_upvalueindex(1));
-    // Get the backend instance from upvalue index 2
-    auto* backend = static_cast<LuaBackend*>(lua_touserdata(L, lua_upvalueindex(2)));
-
-    if (!name || !backend) {
-        return luaL_error(L, "Invalid predicate call - missing name or backend");
-    }
-
-    auto* predFunc = backend->getPredicate(name);
-    if (!predFunc) {
-        return luaL_error(L, "Predicate '%s' not found or null in backend map", name);
-    }
-
-    bool result = false;
-    bool failed = false;
-    {
-        // Collect arguments
-        int nargs = lua_gettop(L);
-        std::vector<std::unique_ptr<LuaValue>> args;
-        args.reserve(static_cast<size_t>(nargs));
-        for (int i = 1; i <= nargs; ++i) {
-            args.push_back(std::make_unique<LuaRegistryValue>(L, i, backend->aliveFlag()));
-        }
-
-        try {
-            result = (*predFunc)(L, args);
-        } catch (const std::exception& e) {
-            // A C++ exception must not propagate through the Lua C call
-            // boundary; convert it to a Lua error instead.
-            lua_pushfstring(L, "Predicate '%s' threw: %s", name, e.what());
-            failed = true;
-        } catch (...) {
-            lua_pushfstring(L, "Predicate '%s' threw an unknown exception", name);
-            failed = true;
-        }
-    } // all C++ objects destroyed here
-
-    if (failed) {
-        return lua_error(L);
-    }
-
-    lua_pushboolean(L, result);
-    return 1;
-}
-
-// Helper to get a predicate by name (used by the static handler)
-LuaPredicateFunc* LuaBackend::getPredicate(const std::string& name) {
-    auto it = pImpl_->predicates_.find(name);
-    if (it != pImpl_->predicates_.end() && it->second) {
-        return &it->second;
-    }
-    return nullptr;
-}
-
 std::unique_ptr<LuaValue> LuaBackend::makeNil() {
     lua_pushnil(pImpl_->L);
     auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
@@ -1255,9 +1138,9 @@ void LuaBackend::bindActions(ActionCallbacks* callbacks) {
                     return luaL_error(L, "Invalid action handler ID");
                 }
 
-                // See luaPredicateCallHandler: luaL_error/lua_error longjmp past
-                // C++ destructors, so every non-trivial local lives in an inner
-                // scope and the error is only raised once that scope has exited.
+                // luaL_error/lua_error longjmp past C++ destructors, so every
+                // non-trivial local lives in an inner scope and the error is only
+                // raised once that scope has exited.
                 bool failed = false;
                 {
                     // Build parameter list from Lua arguments - check number before
@@ -1309,10 +1192,36 @@ static std::optional<lua_Integer> enumValue(const std::any& value, const std::op
     return enumeration != nullptr ? enumeration->toInteger(value) : std::nullopt;
 }
 
+/// Push a value of one of the most common types. Comparing addresses is much faster than
+/// comparing types, but one type can have several, so false only means: ask pushAny().
+static bool pushCommon(lua_State* L, const std::any& value) {
+    const std::type_info* type = &value.type();
+    if (type == &typeid(int)) {
+        lua_pushinteger(L, *std::any_cast<int>(&value));
+    } else if (type == &typeid(double)) {
+        lua_pushnumber(L, *std::any_cast<double>(&value));
+    } else if (type == &typeid(bool)) {
+        lua_pushboolean(L, *std::any_cast<bool>(&value) ? 1 : 0);
+    } else if (type == &typeid(std::string)) {
+        const auto& text = *std::any_cast<std::string>(&value);
+        lua_pushlstring(L, text.data(), text.size());
+    } else {
+        return false;
+    }
+    return true;
+}
+
 void LuaBackend::setParameter(const std::string& name, const std::any& value,
                               const std::optional<std::type_index>& type, TypeRegistry* registry) {
     lua_State* L = pImpl_->L;
     BoundParameter parameter{.name = &name, .value = &value};
+
+    // A number may be declared as an enum. Otherwise these are no registered types.
+    if ((!type.has_value() || *type == value.type()) && pushCommon(L, value)) {
+        lua_setglobal(L, name.c_str());
+        pImpl_->parameters_.push_back(parameter);
+        return;
+    }
 
     parameter.number = enumValue(value, type, registry);
     const TypeDescriptor* descriptor = registry != nullptr && type.has_value() ? registry->find(*type) : nullptr;

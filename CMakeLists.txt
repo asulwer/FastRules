@@ -142,6 +142,7 @@ message(STATUS "Lua provider: ${FASTRULES_LUA_PROVIDER}")
 set(FASTRULES_CORE_SOURCES
     src/action_callback.cpp
     src/async_workflow.cpp
+    src/builtin_functions.cpp
     src/lua_backend.cpp
     src/lua_engine.cpp
     src/rule.cpp
@@ -234,9 +235,10 @@ target_sources(fastrules PRIVATE ${FASTRULES_PUBLIC_HEADERS})
 # Organize headers in a "Header Files" folder in Visual Studio
 source_group("Header Files" FILES ${FASTRULES_PUBLIC_HEADERS})
 
-# Coverage instrumentation for MSVC
+# For the "coverage" target: which line is which. Not /Od, which makes rules take twice as
+# long. Lines are most exact in a Debug build, which is never optimized.
 if(FASTRULES_BUILD_TESTS AND MSVC)
-    target_compile_options(fastrules PRIVATE /Od /Zi)
+    target_compile_options(fastrules PRIVATE /Zi)
     target_link_options(fastrules PRIVATE /DEBUG)
 endif()
 
@@ -292,7 +294,7 @@ if(FASTRULES_BUILD_TESTS)
 
     # Coverage instrumentation for test target (always enabled with tests on MSVC)
     if(MSVC)
-        target_compile_options(fastrules_tests PRIVATE /Od /Zi)
+        target_compile_options(fastrules_tests PRIVATE /Zi)
         target_link_options(fastrules_tests PRIVATE /DEBUG)
     endif()
 
