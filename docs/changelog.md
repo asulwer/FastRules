@@ -16,6 +16,11 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.31] - 2026-12-31
+
+Only the documentation changed. [When a Rule Fails](concepts.md#when-a-rule-fails) explains how
+to tell an error in a rule from an expression that was false.
+
 ## [2026.12.29-1] - 2026-12-29
 
 An action that calls a function that is not registered always fails with an error. Code that
