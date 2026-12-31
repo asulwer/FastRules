@@ -391,6 +391,8 @@ struct BoundParameter {
     ObjectSlot* slot = nullptr;                       ///< Null for a plain value
     std::optional<lua_Integer> number = std::nullopt; ///< The value of an enum
     bool isUsable = true;
+    /// What the name stood for before, if the code that sets this runs inside other code
+    int previous = LUA_NOREF;
 };
 
 const char* describeType(const std::string_view luaType) {
@@ -801,8 +803,10 @@ void LuaBackend::endRun() {
     pImpl_->runs_.pop_back();
     while (pImpl_->parameters_.size() > first) {
         const BoundParameter& parameter = pImpl_->parameters_.back();
-        lua_pushnil(pImpl_->L);
+        // The code outside goes on with what it had. LUA_REFNIL stands for nil.
+        lua_rawgeti(pImpl_->L, LUA_REGISTRYINDEX, parameter.previous == LUA_NOREF ? LUA_REFNIL : parameter.previous);
         lua_setglobal(pImpl_->L, parameter.name->c_str());
+        luaL_unref(pImpl_->L, LUA_REGISTRYINDEX, parameter.previous);
         if (parameter.slot != nullptr) {
             *parameter.slot->objects[--parameter.slot->used].object = nullptr;
         }
@@ -1230,6 +1234,10 @@ void LuaBackend::setParameter(const std::string& name, const std::any& value,
                               const std::optional<std::type_index>& type, TypeRegistry* registry) {
     lua_State* L = pImpl_->L;
     BoundParameter parameter{.name = &name, .value = &value};
+    if (pImpl_->runs_.size() > 1) {
+        pImpl_->pushGlobal(name);
+        parameter.previous = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
 
     // A number may be declared as an enum. Otherwise these are no registered types.
     if ((!type.has_value() || *type == value.type()) && pushCommon(L, value)) {

@@ -16,6 +16,13 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
+## [2026.12.31-2] - 2026-12-31
+
+An expression that changes something, such as `x = 1`, is refused with an error that says so:
+[expressions check, actions change](concepts.md#expressions-check-actions-change). If a
+function inside one of your expressions changes a variable or an object, move that to the
+action before you update.
+
 ## [2026.12.31-1] - 2026-12-31
 
 Rules run faster, above all those with child rules, with functions such as `inRange`, and on
