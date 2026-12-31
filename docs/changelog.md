@@ -19,7 +19,7 @@ See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md
 
 ## [Next release]
 
-Only a test was corrected. The library is the same as in 2026.12.31-3.
+Only a test and the pages of releases were corrected. The library is the same as in 2026.12.31-3.
 
 ## [1.0.261231.2019] - 2026-12-31
 

@@ -12,6 +12,8 @@ up to 2026.12.31-3 they were named by date. Up to 0.2.0 versions followed
 ### Fixed
 - The test of an installed package failed now and then on Linux: one of two builds that it
   configures at the same time was cut off. The library is not affected.
+- The page of a release shows its section of this changelog. The page of 1.0.261231.2019 lists
+  changes of earlier releases.
 
 ## [1.0.261231.2019] - 2026-12-31
 

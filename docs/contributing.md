@@ -305,7 +305,8 @@ A release is named exactly like its version, such as `1.0.261231.2110`. That is 
 of its commit, `1.0.<yyMMdd>.<HHmm>`; see `cmake/Version.cmake`. Never write one by hand.
 
 1. In the pull request, describe the release under `## [Unreleased]` in `CHANGELOG.md`, and
-   under a new heading `## [Next release]` in `docs/changelog.md`. Commit that.
+   under a new heading `## [Next release]` in `docs/changelog.md`. Commit that. The part in
+   `CHANGELOG.md` also becomes the text of the release page.
 2. As the last commit, run `cmake -P cmake/PrepareRelease.cmake`. It puts the version in both
    headings, and makes the commit with that time.
 3. Merge the pull request with a merge commit.
