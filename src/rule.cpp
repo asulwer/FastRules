@@ -8,6 +8,7 @@
 #include "fastrules/rate_limiter.hpp"
 #include "fastrules/rule_context.hpp"
 #include "fastrules/rule_result.hpp"
+#include "forget_mutexes.hpp"
 #include "lua_literal.hpp"
 #include "run_rule.hpp"
 
@@ -27,7 +28,9 @@ namespace fastrules {
 Rule::Rule() : cacheMutex_() {}
 
 // Rule destructor (out-of-line to ensure single vtable)
-Rule::~Rule() = default;
+Rule::~Rule() {
+    detail::forgetMutexes(cacheMutex_, refsMutex_, compileMutex_);
+}
 
 // Rule copy constructor
 Rule::Rule(const Rule& other) {
