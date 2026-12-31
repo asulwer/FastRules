@@ -150,15 +150,18 @@ int main() {
 
 ## Multiple Parameters
 
-Pass any number of parameters. All become Lua globals before execution:
+Pass any number of parameters. All become Lua globals before execution. Objects of a
+[registered type](#type-registration) are passed as a pointer; by value, the rule fails:
 
 ```cpp
+Customer customer{"Alice", 30};
+
 std::vector<RuleParameter> params;
 params.emplace_back("age", 25);                          // int
 params.emplace_back("name", std::string("Alice"));      // string
 params.emplace_back("verified", true);                  // bool
 params.emplace_back("score", 720.5);                    // double
-params.emplace_back("customer", Customer{"Alice", 30}); // registered type
+params.emplace_back("customer", &customer);             // registered type
 
 // In Lua expressions:
 //   age >= 18 and verified == true
@@ -215,8 +218,10 @@ Workflow workflow;
 workflow.rules.push_back(parent);
 workflow.compile(engine);
 
+Customer customer{"Alice", 30, 5000.0};
+
 std::vector<RuleParameter> params;
-params.emplace_back("customer", Customer{"Alice", 30, 5000.0});
+params.emplace_back("customer", &customer);
 params.emplace_back("verified", true);
 params.emplace_back("income", 75000.0);
 params.emplace_back("minBalance", 1000.0);

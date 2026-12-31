@@ -27,20 +27,52 @@
 #include "fastrules/rule.hpp"
 #include <any>
 #include <sstream>
+#include <string_view>
+#include <unordered_set>
 
 namespace fastrules {
+
+namespace {
+
+/// @return The first name that occurs twice, or nullptr
+const std::string* findRepeatedName(const std::vector<RuleParameter>& parameters) {
+    // Comparing all of them is faster than hashing them, up to about this many.
+    constexpr std::size_t kFew = 16;
+    if (parameters.size() <= kFew) {
+        for (std::size_t i = 1; i < parameters.size(); ++i) {
+            for (std::size_t j = 0; j < i; ++j) {
+                if (parameters[i].name == parameters[j].name) {
+                    return &parameters[i].name;
+                }
+            }
+        }
+        return nullptr;
+    }
+    std::unordered_set<std::string_view> names;
+    for (const auto& parameter : parameters) {
+        if (!names.insert(parameter.name).second) {
+            return &parameter.name;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
 
 /**
  * @brief Validate all parameters against their declared types
  *
  * Iterates through all parameters and validates that each value
- * matches its declared type (if any). Throws ParameterTypeException
- * on the first validation failure.
+ * matches its declared type (if any), and that no name occurs twice:
+ * a rule could only see one of the values. Throws on the first failure.
  *
  * @param parameters Vector of RuleParameter to validate
- * @throws ParameterTypeException if any parameter fails type validation
+ * @throws ParameterTypeException if the parameters cannot be used
  */
 void ParameterValidator::validateTypes(const std::vector<RuleParameter>& parameters) {
+    if (const std::string* name = findRepeatedName(parameters)) {
+        throw ParameterTypeException("Parameter '" + *name + "' is given twice");
+    }
     for (const auto& param : parameters) {
         if (!param.type.has_value()) {
             continue;

@@ -111,17 +111,6 @@ using LuaNativeFunc = std::function<std::vector<std::unique_ptr<LuaValue>>(
     lua_State* L, const std::vector<std::unique_ptr<LuaValue>>& args)>;
 
 /**
- * @brief Predicate function signature for registered predicates
- *
- * Predicates must return a boolean result.
- *
- * @param L The Lua state
- * @param args Vector of argument values
- * @return true if predicate passes, false otherwise
- */
-using LuaPredicateFunc = std::function<bool(lua_State* L, const std::vector<std::unique_ptr<LuaValue>>& args)>;
-
-/**
  * @brief A Lua state, and what LuaEngine does with it
  *
  * Thread Safety: NOT thread-safe
@@ -290,7 +279,7 @@ class LuaBackend {
     void clearGlobals();
 
     // ========================================================================
-    // Native Function / Predicate Registration
+    // Native Function Registration
     // ========================================================================
 
     /**
@@ -300,17 +289,6 @@ class LuaBackend {
      * @param func The C++ function to call
      */
     void registerFunction(const std::string& name, LuaNativeFunc func);
-
-    /**
-     * @brief Register a predicate function
-     *
-     * @param name The predicate name in Lua
-     * @param func The C++ predicate to call
-     */
-    void registerPredicate(const std::string& name, LuaPredicateFunc func);
-
-    /// @brief Find a registered predicate, or nullptr
-    LuaPredicateFunc* getPredicate(const std::string& name);
 
     // ========================================================================
     // State Management

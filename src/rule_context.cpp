@@ -65,6 +65,7 @@ RuleContext& RuleContext::operator=(const RuleContext& other) {
         followed_ = nullptr;
         finishedCount_ = 0;
         followedCount_ = 0;
+        childResults_.clear();
         lastError_ = other.lastError_;
     }
     return *this;
@@ -129,15 +130,41 @@ void RuleContext::follow(const std::vector<RuleResult>& results) {
     finishedCount_ = 0;
     followed_ = &results;
     followedCount_ = 0;
+    childResults_.clear();
+}
+
+namespace {
+
+/// As in Rule::resultKey()
+std::string keyOf(const RuleResult& result) {
+    return result.ruleName.empty() ? "#" + std::to_string(result.ruleId) : result.ruleName;
+}
+
+} // namespace
+
+void RuleContext::addChildResult(const RuleResult& result) {
+    std::unique_lock lock(mutex_);
+    if (followed_ == nullptr) {
+        store(keyOf(result), result);
+    } else {
+        childResults_.push_back({finishedCount_.load(std::memory_order_acquire), &result});
+    }
 }
 
 void RuleContext::catchUp() const {
+    for (const ChildResult& child : childResults_) {
+        catchUpTo(child.position);
+        store(keyOf(*child.result), *child.result);
+    }
+    childResults_.clear();
+    catchUpTo(finishedCount_.load(std::memory_order_acquire));
+}
+
+void RuleContext::catchUpTo(std::size_t finished) const {
     const std::vector<RuleResult>* followed = followed_;
-    const std::size_t finished = finishedCount_.load(std::memory_order_acquire);
     for (; followed != nullptr && followedCount_ < finished; ++followedCount_) {
         const RuleResult& result = (*followed)[followedCount_];
-        // As in Rule::resultKey()
-        store(result.ruleName.empty() ? "#" + std::to_string(result.ruleId) : result.ruleName, result);
+        store(keyOf(result), result);
         storeTopLevel(result);
     }
 }
@@ -169,6 +196,14 @@ std::optional<RuleContext::Outcome> RuleContext::getOutcome(int ruleId) const {
     const auto& outcomes = maps().outcomes;
     const auto it = outcomes.find(ruleId);
     return it == outcomes.end() ? std::nullopt : std::optional(it->second);
+}
+
+std::optional<RuleContext::Outcome> RuleContext::getOutcome(const std::string& ruleName) const {
+    const auto lock = lockForReading();
+    const auto& results = maps().results;
+    const auto it = results.find(ruleName);
+    return it == results.end() ? std::nullopt
+                               : std::optional(Outcome{it->second.ruleName, it->second.isSuccess(), false});
 }
 
 /**
@@ -248,6 +283,7 @@ void RuleContext::clear() {
     maps_.reset();
     followed_ = nullptr;
     followedCount_ = 0;
+    childResults_.clear();
 }
 
 /**

@@ -89,6 +89,9 @@ std::cout << "Avg exec:  " << pc.getAverageExecutionTimeMs() << "ms\n"
 pc.reset();   // zero all counters (e.g. between benchmark runs)
 ```
 
+`Workflow::execute` adds its counts when it ends, or sooner if its rules take more than a
+millisecond. A rule that reads the counters always sees the rules before it.
+
 ### Tracked counters
 
 `totalRulesExecuted`, `totalRulesSuccessful`, `totalRulesFailed`,

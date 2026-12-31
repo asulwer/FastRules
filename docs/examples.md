@@ -177,12 +177,14 @@ true
 Any number of parameters can be passed. The engine binds them all as Lua globals before execution:
 
 ```cpp
+Customer customer{"Alice", 30};
+
 std::vector<RuleParameter> params;
 params.emplace_back("userId",   42);                          // int
 params.emplace_back("name",     std::string("Alice"));       // string
 params.emplace_back("verified", true);                      // bool
 params.emplace_back("score",    720.5);                     // double
-params.emplace_back("customer", Customer{"Alice", 30});     // registered type
+params.emplace_back("customer", &customer);                // registered type
 
 // In Lua expressions:
 //   userId > 0 and verified == true

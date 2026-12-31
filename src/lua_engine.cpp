@@ -36,6 +36,7 @@
  */
 
 #include "fastrules/lua_engine.hpp"
+#include "builtin_functions.hpp"
 #include "fastrules/logger.hpp"
 #include "fastrules/parameter_validator.hpp"
 #include "fastrules/rule.hpp"
@@ -411,7 +412,7 @@ std::uint64_t LuaEngine::nextInstanceId() noexcept {
 LuaEngine::LuaEngine() : backend_(std::make_unique<LuaBackend>()) {
     backend_->openLibraries();
     setupEnvironment();
-    registerPredicates();
+    detail::registerBuiltinFunctions(backend_->state());
 }
 
 LuaEngine::~LuaEngine() {
@@ -592,9 +593,7 @@ int LuaEngine::contextGetResult(lua_State* L) {
             // By name. A name may also consist of digits.
             const char* text = lua_tostring(L, 1);
             const std::string name = text != nullptr ? text : "";
-            const auto result = currentContext_->getResult(name);
-            outcome = result.has_value() ? RuleContext::Outcome{result->ruleName, result->isSuccess()}
-                                         : RuleContext::Outcome{name};
+            outcome = currentContext_->getOutcome(name).value_or(RuleContext::Outcome{name});
         }
         success = outcome->success;
         lua_pushlstring(L, outcome->ruleName.data(), outcome->ruleName.size());
@@ -731,118 +730,6 @@ class LuaEngine::Run {
     RuleContext* previousContext_;
     bool keepsParameters_;
 };
-
-void LuaEngine::registerPredicates() {
-    backend_->registerPredicate("isNotNull",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.empty())
-                                        return false;
-                                    return !args[0]->isNil();
-                                });
-    backend_->registerPredicate("isNull",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.empty())
-                                        return true;
-                                    return args[0]->isNil();
-                                });
-    backend_->registerPredicate("isEmpty",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.empty())
-                                        return true;
-                                    return args[0]->toString().empty();
-                                });
-    backend_->registerPredicate("isNotEmpty",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.empty())
-                                        return false;
-                                    return !args[0]->toString().empty();
-                                });
-    backend_->registerPredicate("inRange",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 3)
-                                        return false;
-                                    double value = args[0]->toNumber();
-                                    double min = args[1]->toNumber();
-                                    double max = args[2]->toNumber();
-                                    return value >= min && value <= max;
-                                });
-    backend_->registerPredicate("matchesRegex",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2)
-                                        return false;
-                                    std::string str = args[0]->toString();
-                                    std::string pattern = args[1]->toString();
-                                    return str.find(pattern) != std::string::npos;
-                                });
-    backend_->registerPredicate("startsWith",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2)
-                                        return false;
-                                    std::string str = args[0]->toString();
-                                    std::string prefix = args[1]->toString();
-                                    return str.size() >= prefix.size() && str.compare(0, prefix.size(), prefix) == 0;
-                                });
-    backend_->registerPredicate(
-        "endsWith", [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-            if (args.size() < 2)
-                return false;
-            std::string str = args[0]->toString();
-            std::string suffix = args[1]->toString();
-            return str.size() >= suffix.size() && str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
-        });
-    backend_->registerPredicate("hasLength",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2)
-                                        return false;
-                                    return args[0]->toString().length() == static_cast<size_t>(args[1]->toInteger());
-                                });
-    backend_->registerPredicate("hasMinLength",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2)
-                                        return false;
-                                    return args[0]->toString().length() >= static_cast<size_t>(args[1]->toInteger());
-                                });
-    backend_->registerPredicate("hasMaxLength",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2)
-                                        return false;
-                                    return args[0]->toString().length() <= static_cast<size_t>(args[1]->toInteger());
-                                });
-    backend_->registerPredicate("countEquals",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2 || !args[0]->isTable())
-                                        return false;
-                                    size_t expected = static_cast<size_t>(args[1]->toInteger());
-                                    return args[0]->length() == expected;
-                                });
-    backend_->registerPredicate("countGreaterThan",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2 || !args[0]->isTable())
-                                        return false;
-                                    size_t count = static_cast<size_t>(args[1]->toInteger());
-                                    return args[0]->length() > count;
-                                });
-    backend_->registerPredicate("countLessThan",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2 || !args[0]->isTable())
-                                        return false;
-                                    size_t count = static_cast<size_t>(args[1]->toInteger());
-                                    return args[0]->length() < count;
-                                });
-    backend_->registerPredicate("contains",
-                                [](lua_State* /*L*/, const std::vector<std::unique_ptr<LuaValue>>& args) -> bool {
-                                    if (args.size() < 2 || !args[0]->isTable())
-                                        return false;
-                                    auto keys = args[0]->keys();
-                                    std::string searchStr = args[1]->toString();
-                                    for (const auto& key : keys) {
-                                        auto val = args[0]->get(key);
-                                        if (val->toString() == searchStr)
-                                            return true;
-                                    }
-                                    return false;
-                                });
-}
 
 lua_State* LuaEngine::luaState() const noexcept {
     return backend_->state();
@@ -1245,7 +1132,7 @@ void LuaEngine::resetState() {
     backend_->openLibraries();
 
     setupEnvironment();
-    registerPredicates();
+    detail::registerBuiltinFunctions(backend_->state());
 
     bindTypesToState();
     bindActionsToState();

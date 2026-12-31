@@ -91,7 +91,7 @@ params.emplace_back("customer", &customer);
 
 A rule does not declare its parameters: it uses their names. There is no limit to how many you
 pass, and every rule in the workflow gets the same list. The names must match exactly,
-including upper and lower case.
+including upper and lower case. If a name is given twice, every rule fails with an error.
 
 ## When a Rule Fails
 
