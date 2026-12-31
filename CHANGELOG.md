@@ -9,6 +9,8 @@ up to 2026.12.31-3 they were named by date. Up to 0.2.0 versions followed
 
 ## [Unreleased]
 
+## [1.0.261231.2019] - 2026-12-31
+
 ### Changed
 - A release is named exactly like its version: the tag, the title and the heading here. Before,
   it was named by date, such as 2026.12.31-3 for version 1.0.261231.2010. Older releases keep
