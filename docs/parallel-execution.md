@@ -98,18 +98,19 @@ returns. The task cannot be used with `co_await`.
 
 ## Errors
 
-A rule that fails does not throw. Its result says what went wrong:
+A rule that fails does not throw. Its result says why. `exception` is also set if the
+expression was simply false, so check `conditionNotMet` to find the errors:
 
 ```cpp
 for (const auto& result : workflow.executeParallel(engine, params)) {
-    if (!result.isSuccess() && result.exception) {
+    if (result.exception && !result.conditionNotMet && !result.skipped) {
         std::cerr << result.ruleName << ": " << result.exception->what() << "\n";
     }
 }
 ```
 
 With `executeParallelAsync`, check `isSuccess()` of the `AsyncRuleResult` and read
-`result.exception`.
+`result.exception`. See [When a Rule Fails](concepts.md#when-a-rule-fails).
 
 Errors in the workflow itself, such as rules that depend on each other in a circle, are
 thrown by `compile()`.

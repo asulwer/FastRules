@@ -89,7 +89,7 @@ struct RuleResult {
     int ruleId = 0;
     bool success = false;
     bool skipped = false;
-    std::optional<RuleException> exception;
+    std::optional<RuleException> exception;  // why it did not succeed, also if the expression was false
     std::chrono::steady_clock::time_point executedAt;
     std::vector<RuleResult> childResults;
     bool timedOut = false;

@@ -167,6 +167,10 @@ params.emplace_back("customer", Customer{"Alice", 30}); // registered type
 auto results = workflow.execute(engine, params);
 ```
 
+A misspelled name makes the rule fail, but `execute` does not throw. See
+[When a Rule Fails](concepts.md#when-a-rule-fails) for how to tell that from an expression
+that was false.
+
 ---
 
 ## Workflows
