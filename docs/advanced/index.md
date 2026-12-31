@@ -13,27 +13,21 @@ permalink: /advanced/
 
 ## Coroutines and Async/Await
 
-FastRules supports Lua coroutines for long-running or multi-step rules.
+An expression that calls `coroutine.yield()` can be run in steps. This is a function of
+`LuaEngine`; the rules of a workflow always run to their end.
 
 ```cpp
-// A coroutine expression that can yield
-auto coro = fastrules::Rule::create(
-    "async-check",
-    "-- coroutine expression\n"
-    "local result = fetchData()\n"  -- hypothetical async call
-    "coroutine.yield()\n"
-    "return result.status == 'ok'",
-    true
-);
-coro->isCoroutine = true;
+auto steps = engine.compileCoroutine(R"((function()
+    count = 1
+    coroutine.yield()
+    count = 2
+end)())");
 
-// Compile as coroutine
-engine.compileCoroutine(coro->expression, {});
-
-// Resume until complete
-bool done = engine.resumeCoroutine(ref, params, context);
-// Or use await
-auto result = engine.await(ref, params, context);
+RuleContext context;
+bool isDone = false;
+while (!isDone) {
+    isDone = engine.resumeCoroutine(*steps, params, context);  // runs to the next yield
+}
 ```
 
 ## Thread-Safe Execution
@@ -61,10 +55,15 @@ The engine comes with built-in predicates:
 | `countLessThan` | `countLessThan(tbl, n)` | Table size < n |
 | `contains` | `contains(tbl, val)` | Value in table |
 
-Add custom predicates via `LuaEngine::state()`:
+Lua has the rest: `x % 2 == 0` needs no function. To call C++ from an expression, add a
+method to a registered type. `registerAction` is for actions, because it returns nothing:
 
 ```cpp
-engine.state().set_function("isEven", [](int x) { return x % 2 == 0; });
+engine.registerType<Customer>("Customer", [](auto& reg) {
+    reg.method("isPremium", &Customer::isPremium);
+});
+
+// In Lua: customer:isPremium()
 ```
 
 ## Performance Tips

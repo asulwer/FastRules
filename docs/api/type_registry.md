@@ -28,9 +28,8 @@ struct TypeField {
 ```cpp
 struct TypeDescriptor {
     std::string name;
-    std::type_index type;
     std::vector<TypeField> fields;
-    size_t size = 0;
+    std::vector<TypeMethod> methods;
 };
 ```
 
@@ -41,9 +40,9 @@ struct TypeDescriptor {
 ```cpp
 struct Point { double x, y; };
 
-engine.registerType<Point>("Point", {
-    {"x", offsetof(Point, x), "double"},
-    {"y", offsetof(Point, y), "double"}
+engine.registerType<Point>("Point", [](auto& reg) {
+    reg.bind("x", &Point::x);
+    reg.bind("y", &Point::y);
 });
 ```
 
@@ -53,9 +52,9 @@ engine.registerType<Point>("Point", {
 TypeRegistry registry;
 
 // Register a type
-registry.registerType<Point>("Point", {
-    {"x", offsetof(Point, x), "double"},
-    {"y", offsetof(Point, y), "double"}
+registry.registerType<Point>("Point", [](auto& reg) {
+    reg.bind("x", &Point::x);
+    reg.bind("y", &Point::y);
 });
 
 // Check if registered
@@ -74,9 +73,7 @@ for (const auto& [typeIndex, descriptor] : registry.allTypes()) {
 
 | Method | Description |
 |---|---|
-| `registerType<T>(name, fields)` | Register a C++ struct |
+| `registerType<T>(name, registrar)` | Register a C++ struct |
 | `isRegistered(std::type_index)` | Check by C++ type |
-| `isRegistered(std::string)` | Check by name |
 | `getDescriptor(std::type_index)` | Get descriptor by type |
-| `getDescriptor(std::string)` | Get descriptor by name |
 | `allTypes()` | Iterate all registered types |

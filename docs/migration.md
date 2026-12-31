@@ -104,14 +104,12 @@ auto results = task.get();
 `coExecuteWorkflow` takes its `Workflow` **by value** — the returned task owns
 it for the duration. The moved-from workflow must not be reused.
 
-#### Engine Pool Management
+#### Several Threads
 
-Better control over parallel execution:
+A compiled workflow has its own engines, so several threads can run it at the same time:
 
 ```cpp
-LuaEngine* engine = pool.acquire();
-// ... use engine ...
-pool.release(engine);
+auto results = workflow.executePooled(params); // on any thread
 ```
 
 ### Deprecations

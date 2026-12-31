@@ -8,6 +8,8 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+## [2026.12.31-1] - 2026-12-31
+
 ### Performance
 - Rules run faster: a small rule by about a fifth, rules with child rules and the built-in
   functions, such as `inRange` and `startsWith`, two to three times as fast.
@@ -50,6 +52,7 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 - MySQL and MariaDB get table definitions of their own, for rules over 64 KB, names that
   differ only in upper and lower case, and removing a rule from its workflows with it.
   They are still not tested. Tables that already exist keep their old definition.
+- Examples in the documentation that did not compile, most of them on registering types.
 
 ## [2026.12.31] - 2026-12-31
 
