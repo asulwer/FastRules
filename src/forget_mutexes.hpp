@@ -24,7 +24,9 @@ namespace fastrules::detail {
 template<typename... Mutexes>
 void forgetMutexes([[maybe_unused]] Mutexes&... mutexes) noexcept {
 #ifdef FASTRULES_HAS_TSAN
-    (__tsan_mutex_destroy(&mutexes, __tsan_mutex_not_static), ...);
+    // No flags: with __tsan_mutex_not_static, it ignores mutexes that were not announced
+    // with the same flag before, which those of the standard library are not.
+    (__tsan_mutex_destroy(&mutexes, 0), ...);
 #endif
 }
 

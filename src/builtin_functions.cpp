@@ -9,6 +9,7 @@
 
 #include "builtin_functions.hpp"
 
+#include <array>
 #include <cstddef>
 #include <lua.hpp>
 #include <string_view>
@@ -141,7 +142,7 @@ void registerBuiltinFunctions(lua_State* L) {
         const char* name;
         lua_CFunction code;
     };
-    static constexpr Function kFunctions[] = {
+    static constexpr auto kFunctions = std::to_array<Function>({
         {"isNull", isNull},
         {"isNotNull", isNotNull},
         {"isEmpty", isEmpty},
@@ -157,7 +158,7 @@ void registerBuiltinFunctions(lua_State* L) {
         {"countGreaterThan", compareCount<isMore>},
         {"countLessThan", compareCount<isLess>},
         {"contains", contains},
-    };
+    });
     for (const Function& function : kFunctions) {
         lua_pushcfunction(L, function.code);
         lua_setglobal(L, function.name);
