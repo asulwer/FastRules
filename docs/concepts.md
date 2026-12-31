@@ -49,9 +49,11 @@ engine.registerType<Customer>("Customer", [](auto& reg) {
     reg.bind("name", &Customer::name);
 });
 
-// Register action callbacks
-engine.registerAction("setProcessed", [](const std::any&, const std::vector<std::any>& args) {
-    target.as<Customer*>()->processed = args[0].as<bool>();
+// Register functions that actions can call: notify("Alice", 3)
+engine.registerAction("notify", [](const std::any&, const std::vector<std::any>& args) {
+    const auto name = std::any_cast<std::string>(args.at(0));
+    const auto count = std::any_cast<double>(args.at(1));  // every number is a double
+    std::cout << name << ": " << count << "\n";
 });
 ```
 
