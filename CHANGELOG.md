@@ -9,6 +9,8 @@ up to 2026.12.31-3 they were named by date. Up to 0.2.0 versions followed
 
 ## [Unreleased]
 
+## [1.0.261231.2037] - 2026-12-31
+
 ### Fixed
 - The test of an installed package failed now and then on Linux: one of two builds that it
   configures at the same time was cut off. The library is not affected.

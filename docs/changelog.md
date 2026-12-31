@@ -17,7 +17,7 @@ up to 2026.12.31-3 they were named by date. Up to 0.2.0 versions followed
 
 See [CHANGELOG.md](https://github.com/asulwer/FastRules/blob/master/CHANGELOG.md) for current changes.
 
-## [Next release]
+## [1.0.261231.2037] - 2026-12-31
 
 Only a test and the pages of releases were corrected. The library is the same as in 2026.12.31-3.
 
