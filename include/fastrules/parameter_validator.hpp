@@ -10,7 +10,7 @@ namespace fastrules {
 
 struct RuleParameter;
 
-// Thrown when parameter types don't match expected types
+// Thrown when parameters cannot be used: a type does not match, or a name is given twice
 class ParameterTypeException : public std::runtime_error {
   public:
     ParameterTypeException(const std::string& msg) : std::runtime_error(msg) {}
@@ -19,7 +19,7 @@ class ParameterTypeException : public std::runtime_error {
 // Validates parameters before rule execution
 class ParameterValidator {
   public:
-    // Validate that all parameters are of supported types
+    // Validate that all parameters are of supported types, and that no name is given twice
     static void validateTypes(const std::vector<RuleParameter>& parameters);
 
     // Check if a parameter value matches its declared type, by type name.

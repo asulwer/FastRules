@@ -186,3 +186,38 @@ TEST_CASE("Ordinary rules do not make the parameters be set again") {
     }
     CHECK(findGlobalChanges("total = 1").names == std::vector<std::string>{"total"});
 }
+
+TEST_CASE("Giving a parameter twice is an error") {
+    LuaEngine engine;
+    Workflow workflow;
+    workflow.rules = {Rule::Builder(1).withExpression("total > 100").build(),
+                      Rule::Builder(2).withExpression("true").build()};
+    workflow.compile(engine);
+
+    const auto check = [&](const std::vector<RuleParameter>& parameters, bool isValid) {
+        for (const auto& results :
+             {workflow.execute(engine, parameters), workflow.executeParallel(engine, parameters)}) {
+            REQUIRE(results.size() == 2);
+            for (const auto& result : results) {
+                CHECK(result.isSuccess() == isValid);
+                if (!isValid) {
+                    REQUIRE(result.exception.has_value());
+                    CHECK_FALSE(result.conditionNotMet);
+                    CHECK(std::string(result.exception->what()).find("'total' is given twice") != std::string::npos);
+                }
+            }
+        }
+    };
+    check({{"total", 150}, {"other", 1}}, true);
+    check({{"total", 150}, {"other", 1}, {"total", 50}}, false);
+    check({{"total", 150}, {"total", 150}}, false);
+    check({{"total", 150}, {"Total", 50}}, true);
+
+    std::vector<RuleParameter> many{{"total", 150}};
+    for (int i = 0; i < 40; ++i) {
+        many.emplace_back("p" + std::to_string(i), i);
+    }
+    check(many, true);
+    many.emplace_back("total", 50);
+    check(many, false);
+}

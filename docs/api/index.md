@@ -93,8 +93,9 @@ params.emplace_back("age", 25);
 params.emplace_back("name", std::string("Alice"));
 params.emplace_back("verified", true);
 
-// Registered C++ type
-params.emplace_back("customer", Customer{"Alice", 30});
+// Registered C++ type: always as a pointer, to an object that lives until the run ends
+Customer customer{30, "Alice"};
+params.emplace_back("customer", &customer);
 ```
 
 ## Type Registration

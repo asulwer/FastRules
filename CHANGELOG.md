@@ -21,6 +21,8 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
   needs SOCI 4.1.
 
 ### Changed
+- Giving the same parameter name twice is an error, and every rule fails with it. Before, the
+  last value was used without notice.
 - `FASTRULES_DB_BACKEND` alone chooses the databases. With vcpkg you no longer name them a
   second time in `VCPKG_MANIFEST_FEATURES`. The features are now called `db-sqlite3`,
   `db-postgresql`, `db-mysql` and `db-odbc`, instead of `db` and `postgresql`. For

@@ -222,14 +222,14 @@ The key difference: RoslynRules compiles to IL delegates with direct method call
 ### 2. Pass by Value Instead of Pointer
 
 ```cpp
-// WRONG: Lua gets a copy, mutations don't affect original
+// WRONG: the rule fails: "parameter 'customer' has a C++ type that rules cannot use"
 params.emplace_back("customer", customer);
 
-// RIGHT: Lua gets pointer, mutations affect original
+// RIGHT: rules see the object itself, and can change it
 params.emplace_back("customer", &customer);
 ```
 
-**Fix**: Pass `&customer` (pointer) when you want mutations.
+**Fix**: Pass `&customer`, and keep the object until the run ends.
 
 ### 3. Callback Not Found
 
