@@ -43,7 +43,7 @@ jobs:
             fi
           }
 
-          guard 'Backend-agnostic (sol2' 'sol2 backend was removed; only LuaBridge3 exists'
+          guard 'Backend-agnostic (sol2' 'the sol2 backend was removed'
           guard 'Rate Limiting (Planned)' 'Rate limiting is implemented; remove the "Planned" stub'
           guard 'workflow.id = "' 'Workflow::id is an int, not a string'
           guard '->ruleId' 'ExecutionTraceStep field is ruleName, not ruleId'

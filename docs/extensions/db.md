@@ -30,12 +30,13 @@ Windows, SQL Server on Windows. MySQL has no tests; please report what does not 
 
 **Ubuntu**, for example with PostgreSQL:
 ```bash
-sudo apt install liblua5.4-dev libspdlog-dev libsoci-dev libpq-dev libboost-dev
+sudo apt install liblua5.4-dev libspdlog-dev libsoci-dev libpq-dev libboost-date-time-dev
 cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=postgresql
 ```
 
 SQLite needs `libsqlite3-dev` instead of `libpq-dev`, and MySQL `libmysqlclient-dev`.
-Ubuntu 24.04 has SOCI 4.0, which is too old for SQL Server.
+SOCI itself needs Boost. Ubuntu 24.04 has SOCI 4.0, which is too old for SQL Server; 26.04 has
+4.1.
 
 **Windows**, with vcpkg, which then installs SOCI and the drivers:
 ```powershell

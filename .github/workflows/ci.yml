@@ -70,7 +70,7 @@ jobs:
           sudo apt update
           # libspdlog-dev is required: CMakeLists does find_package(spdlog CONFIG
           # REQUIRED) unconditionally, and its absence was what failed configure.
-          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev nlohmann-json3-dev libpugixml-dev libsqlite3-dev libsoci-dev
+          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev nlohmann-json3-dev libpugixml-dev libsqlite3-dev libsoci-dev libboost-date-time-dev
 
       - name: Configure
         run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=sqlite3
