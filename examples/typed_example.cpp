@@ -6,7 +6,7 @@
 #include <iostream>
 #include <vector>
 
-// Define a C++ struct with comparison operators for LuaBridge3 automagic
+// Define a C++ struct for the rules to use
 struct Customer {
     std::string name;
     int age = 0;
@@ -20,20 +20,6 @@ struct Customer {
         if (balance > 10000.0) return "platinum";
         if (balance > 1000.0) return "gold";
         return "standard";
-    }
-
-    // Comparison operators required by LuaBridge3 automagic
-    bool operator==(const Customer& other) const {
-        return name == other.name && age == other.age &&
-               processed == other.processed && isActive == other.isActive;
-    }
-
-    bool operator<=(const Customer& other) const {
-        return age <= other.age;
-    }
-
-    bool operator<(const Customer& other) const {
-        return age < other.age;
     }
 };
 

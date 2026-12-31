@@ -33,7 +33,7 @@ class ExpressionValidator {
     // Quick syntax check (doesn't catch everything, but fast)
     static bool isValidLuaSyntax(const std::string& expression);
 
-    // Deep validation: attempts a real Lua compilation via sol2
+    // Deep validation: attempts a real Lua compilation
     // Returns true if expression compiles successfully
     static bool isValidLua(const std::string& expression, class LuaEngine& engine);
 

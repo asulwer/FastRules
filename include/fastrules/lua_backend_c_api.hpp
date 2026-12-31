@@ -10,19 +10,19 @@ struct lua_State;
 namespace fastrules {
 
 // ============================================================================
-// LuaBridge3Backend -- LuaBackend implementation using LuaBridge3
+// LuaCApiBackend -- LuaBackend implementation that calls the C API of Lua
 // ============================================================================
 
-class LuaBridge3Backend : public LuaBackend {
+class LuaCApiBackend : public LuaBackend {
   public:
-    LuaBridge3Backend();
-    ~LuaBridge3Backend() override;
+    LuaCApiBackend();
+    ~LuaCApiBackend() override;
 
     // Disable copy, enable move
-    LuaBridge3Backend(const LuaBridge3Backend&) = delete;
-    LuaBridge3Backend& operator=(const LuaBridge3Backend&) = delete;
-    LuaBridge3Backend(LuaBridge3Backend&&) noexcept = default;
-    LuaBridge3Backend& operator=(LuaBridge3Backend&&) noexcept = default;
+    LuaCApiBackend(const LuaCApiBackend&) = delete;
+    LuaCApiBackend& operator=(const LuaCApiBackend&) = delete;
+    LuaCApiBackend(LuaCApiBackend&&) noexcept = default;
+    LuaCApiBackend& operator=(LuaCApiBackend&&) noexcept = default;
 
     // ── Compilation ─────────────────────────────────────────────────────────
     void compileExpression(const std::string& id, const std::string& code) override;

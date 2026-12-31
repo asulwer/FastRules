@@ -3,12 +3,12 @@
  * @brief Lua backend factory implementation
  *
  * This file implements the factory function for creating Lua backend
- * instances. Currently only LuaBridge3Backend is supported.
+ * instances. Currently only LuaCApiBackend is supported.
  *
  * Backend Selection:
- * - Currently hardcoded to LuaBridge3Backend
+ * - Currently hardcoded to LuaCApiBackend
  * - Future: Could select based on configuration or availability
- * - LuaBridge3Backend uses sol2 for C++/Lua binding
+ * - LuaCApiBackend calls the C API of Lua directly
  *
  * Factory Pattern:
  * - LuaEngine uses backend abstraction
@@ -22,20 +22,20 @@
  */
 
 #include "fastrules/lua_backend.hpp"
-#include "fastrules/lua_backend_luabridge.hpp"
+#include "fastrules/lua_backend_c_api.hpp"
 
 namespace fastrules {
 
 /**
  * @brief Factory function to create a Lua backend instance
  *
- * Creates and returns a unique_ptr to a new LuaBridge3Backend.
+ * Creates and returns a unique_ptr to a new LuaCApiBackend.
  * The caller owns the returned backend.
  *
  * @return Unique pointer to newly created LuaBackend
  */
 std::unique_ptr<LuaBackend> LuaBackend::create() {
-    return std::make_unique<LuaBridge3Backend>();
+    return std::make_unique<LuaCApiBackend>();
 }
 
 } // namespace fastrules

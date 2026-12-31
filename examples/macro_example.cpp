@@ -17,15 +17,6 @@ struct Customer {
     bool isActive = true;
     double balance = 0.0;
 
-    // Comparison operators required by LuaBridge3 automagic
-    bool operator==(const Customer& other) const {
-        return name == other.name && age == other.age &&
-               processed == other.processed && isActive == other.isActive &&
-               balance == other.balance;
-    }
-    bool operator<=(const Customer& other) const { return age <= other.age; }
-    bool operator<(const Customer& other) const { return age < other.age; }
-
     // Methods callable from Lua
     bool isPremium() const { return balance > 1000.0; }
     std::string getTier() const {

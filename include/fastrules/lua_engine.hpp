@@ -13,8 +13,8 @@
  * - Execution timeout enforcement
  *
  * Architecture:
- * LuaEngine wraps a LuaBackend (currently LuaBridge3Backend) which abstracts
- * the underlying Lua implementation. This allows future backends (e.g., sol2)
+ * LuaEngine wraps a LuaBackend (currently LuaCApiBackend) which abstracts
+ * the underlying Lua implementation. This allows future backends (e.g., LuaJIT)
  * without changing the public API.
  *
  * Thread Safety:

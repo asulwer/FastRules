@@ -127,7 +127,7 @@ The `examples/` folder contains standalone programs demonstrating each feature:
 
 | File | Description |
 |---|---|
-| [`luabridge3_basic_example.cpp`](https://github.com/asulwer/FastRules/blob/master/examples/luabridge3_basic_example.cpp) | LuaBridge3 backend minimal example |
+| [`basic_example.cpp`](https://github.com/asulwer/FastRules/blob/master/examples/basic_example.cpp) | Minimal example: one rule |
 | [`repl_example.cpp`](https://github.com/asulwer/FastRules/blob/master/examples/repl_example.cpp) | Interactive Lua expression testing |
 
 ---

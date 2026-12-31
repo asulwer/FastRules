@@ -3,7 +3,7 @@
 #include "fastrules/workflow.hpp"
 #include <iostream>
 
-// Minimal example that works with the LuaBridge3 backend
+// Minimal example that runs one rule
 // Uses only primitive parameters (no object types)
 int main() {
     try {
@@ -49,7 +49,7 @@ int main() {
                       << " - Success: " << (r.isSuccess() ? "Yes" : "No") << std::endl;
         }
 
-        std::cout << "LuaBridge3 basic test PASSED" << std::endl;
+        std::cout << "Basic test PASSED" << std::endl;
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "ERROR: " << e.what() << std::endl;

@@ -27,7 +27,7 @@ cmake --build build --config Release
 ctest --output-on-failure
 ```
 
-The core library (`fastrules`) needs Lua 5.4 and spdlog, from [vcpkg](https://vcpkg.io) or your system's packages. CMake FetchContent downloads LuaBridge3 automatically.
+The core library (`fastrules`) needs Lua 5.4 and spdlog, from [vcpkg](https://vcpkg.io) or your system's packages.
 
 ### Platform-Specific
 
@@ -109,7 +109,6 @@ target_link_libraries(your_app PRIVATE fastrules::fastrules fastrules::json fast
 | `FASTRULES_BUILD_EXAMPLES` | `OFF` | Example programs |
 | `FASTRULES_BUILD_EXTENSIONS` | `OFF` | JSON, XML, DB extensions |
 | `FASTRULES_DB_BACKEND` | `sqlite3` | Databases for the DB extension: `sqlite3`, `postgresql`, `mysql` |
-| `FASTRULES_LUA_BACKEND` | `luabridge3` | Lua binding backend (luabridge3 only) |
 
 ---
 

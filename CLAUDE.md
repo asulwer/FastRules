@@ -17,7 +17,7 @@ only the extension you need.
 
 ```
 include/fastrules/   Public headers (the API surface; heavily Doxygen-commented)
-include/lua.hpp      Wrapper so LuaBridge3 finds Lua (PUC-Rio Lua ships no lua.hpp)
+include/lua.hpp      C++ wrapper for the headers of Lua (PUC-Rio Lua ships no lua.hpp)
 src/                 Core library implementation (.cpp for each subsystem)
 tests/               Core test suite (doctest), one test_*.cpp per subsystem
 examples/            ~20 runnable examples + csharp_example/ python_example/ (FFI via C API)
@@ -57,7 +57,8 @@ The public umbrella header is `include/fastrules/fastrules.hpp` (include as
   thread-safe via `shared_mutex`.
 - **RuleResult** (`rule_result.hpp`) — success/failure + metadata.
 - **LuaEngine** (`lua_engine.hpp`) — compiles/executes Lua; `clone()` for
-  per-thread states. **LuaBackend / LuaBridge3Backend** abstract the binding.
+  per-thread states. **LuaBackend / LuaCApiBackend** abstract the binding,
+  which calls the C API of Lua directly.
 - **TypeRegistry** (`type_registry.hpp`) + `type_registration_macro.hpp` — bind
   C++ structs/enums into Lua. **ActionCallbacks** (`action_callback.hpp`) —
   register C++ functions callable from Lua actions.
@@ -87,7 +88,7 @@ The public umbrella header is `include/fastrules/fastrules.hpp` (include as
 Requirements: **CMake 3.28+**, **C++23 compiler** (GCC 13+, Clang 17+, MSVC 2022+),
 Git. Dependencies come from **vcpkg manifest mode** (auto-enabled when `vcpkg.json`
 is present): `lua` (≥5.4.6), `spdlog`, plus per-feature `doctest`, `nlohmann-json`,
-`pugixml`, `soci`. **LuaBridge3** is header-only and pulled via `FetchContent`.
+`pugixml`, `soci`.
 
 ### Core build options (all default OFF)
 | Option | Effect |

@@ -34,20 +34,6 @@ brew install lua
 vcpkg install lua
 ```
 
-### Linker errors for sol2
-
-**Error:**
-```
-undefined reference to `sol::state::state()`
-```
-
-**Cause:** sol2 is header-only but requires Lua library to be linked.
-
-**Solution:** Ensure Lua is linked after FastRules:
-```cmake
-target_link_libraries(your_target fastrules lua)
-```
-
 ### Missing extension headers
 
 **Error:**

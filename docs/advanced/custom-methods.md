@@ -26,9 +26,9 @@ Bind C++ struct/ class fields and methods to Lua so they can be used directly in
 | `customer:addBalance(100)` | Method binding (args + void return) |
 | `customer.processed = true` | Field mutation in action |
 
-### C++ Struct Requirements
+### An Example Struct
 
-Your struct needs comparison operators for LuaBridge3's automagic support:
+Any struct will do; it needs no special members.
 
 ```cpp
 struct Customer {
@@ -36,11 +36,6 @@ struct Customer {
     int age = 0;
     bool processed = false;
     double balance = 0.0;
-
-    // Required by LuaBridge3 automagic
-    bool operator==(const Customer& other) const { /* ... */ }
-    bool operator<=(const Customer& other) const { /* ... */ }
-    bool operator<(const Customer& other) const { /* ... */ }
 
     // Your methods
     bool isPremium() const { return balance > 1000.0; }
@@ -206,26 +201,16 @@ cmake --build build --target custom_methods_example
 | `customer.IsPremium()` | `customer:isPremium()` |
 | `SendEmail(to, subject, body)` | `sendEmail(to, subject, body)` |
 | `customer.AddBalance(100)` | `customer:addBalance(100)` |
-| Compile-time type checking | Runtime via LuaBridge3 usertype |
+| Compile-time type checking | When a rule runs, or when it is compiled with `declareParameter` |
 | ~50ms compile | ~1ms compile |
 
-The key difference: RoslynRules compiles to IL delegates with direct method calls. FastRules uses Lua as the expression language, so C++ methods are bridged through LuaBridge3's usertype system. The methods become Lua userdata methods that call back into C++.
+The key difference: RoslynRules compiles to IL delegates with direct method calls. FastRules uses Lua as the expression language, so C++ methods are bridged through Lua userdata. The methods become Lua userdata methods that call back into C++.
 
 ---
 
 ## Common Pitfalls
 
-### 1. Missing Comparison Operators
-
-If your struct lacks `==`, `<=`, `<`, LuaBridge3's automagic won't work:
-
-```
-[error] lua: error: [string "..."]:1: attempt to compare two userdata values
-```
-
-**Fix**: Add the three comparison operators.
-
-### 2. Wrong Method Call Syntax
+### 1. Wrong Method Call Syntax
 
 ```lua
 -- WRONG: customer.isPremium()  -- uses dot, not colon
@@ -234,7 +219,7 @@ If your struct lacks `==`, `<=`, `<`, LuaBridge3's automagic won't work:
 
 **Fix**: Use `:` for methods, `.` for fields.
 
-### 3. Pass by Value Instead of Pointer
+### 2. Pass by Value Instead of Pointer
 
 ```cpp
 // WRONG: Lua gets a copy, mutations don't affect original
@@ -246,7 +231,7 @@ params.emplace_back("customer", &customer);
 
 **Fix**: Pass `&customer` (pointer) when you want mutations.
 
-### 4. Callback Not Found
+### 3. Callback Not Found
 
 ```
 [error] lua: attempt to call a nil value (global 'callbacks')
@@ -258,7 +243,7 @@ engine.registerAction("sendEmail", ...);  // First
 workflow.compile(engine);                    // Then compile
 ```
 
-### 5. Type Not Registered
+### 4. Type Not Registered
 
 ```
 [error] lua: attempt to index a nil value (global 'customer')

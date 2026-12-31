@@ -4,9 +4,9 @@
  *
  * LuaBackend defines the interface that LuaEngine uses to interact
  * with Lua. This abstraction allows different Lua implementations
- * to be plugged in (e.g., LuaBridge3, sol2, custom).
+ * to be plugged in (e.g., LuaJIT, custom).
  *
- * Current implementation uses LuaBridge3.
+ * The current implementation, LuaCApiBackend, calls the C API of Lua.
  *
  * Design Philosophy:
  * - Minimal surface area for swapping backends
@@ -343,7 +343,7 @@ class LuaBackend {
     [[nodiscard]] virtual lua_State* state() const = 0;
 
     /**
-     * @brief Get a native state wrapper (for sol2 compatibility)
+     * @brief Get a native state wrapper (unused by LuaCApiBackend)
      *
      * @return Native state pointer, or nullptr if not supported
      */

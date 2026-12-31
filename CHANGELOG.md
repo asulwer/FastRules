@@ -8,6 +8,15 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Changed
+- `LuaBridge3Backend` is now `LuaCApiBackend`, in `fastrules/lua_backend_c_api.hpp`. It
+  always called the C API of Lua directly. Code that only uses `LuaEngine` is not affected.
+
+### Removed
+- LuaBridge3. It was downloaded and installed, but nothing used it. The CMake option
+  `FASTRULES_LUA_BACKEND`, which had one value, and the macro `FASTRULES_USE_LUABRIDGE3`
+  are gone as well.
+
 ## [2026.12.31] - 2026-12-31
 
 Only the documentation changed.
