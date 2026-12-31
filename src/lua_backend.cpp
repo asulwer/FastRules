@@ -1,6 +1,5 @@
 #include "fastrules/lua_backend.hpp"
 #include "fastrules/action_callback.hpp"
-#include "fastrules/lua_backend.hpp"
 #include "fastrules/type_registry.hpp"
 #include <algorithm>
 #include <any>
