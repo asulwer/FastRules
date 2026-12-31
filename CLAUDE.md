@@ -57,8 +57,7 @@ The public umbrella header is `include/fastrules/fastrules.hpp` (include as
   thread-safe via `shared_mutex`.
 - **RuleResult** (`rule_result.hpp`) — success/failure + metadata.
 - **LuaEngine** (`lua_engine.hpp`) — compiles/executes Lua; `clone()` for
-  per-thread states. **LuaBackend / LuaCApiBackend** abstract the binding,
-  which calls the C API of Lua directly.
+  per-thread states. **LuaBackend** is the part that calls the C API of Lua.
 - **TypeRegistry** (`type_registry.hpp`) + `type_registration_macro.hpp` — bind
   C++ structs/enums into Lua. **ActionCallbacks** (`action_callback.hpp`) —
   register C++ functions callable from Lua actions.

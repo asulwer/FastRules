@@ -1,25 +1,15 @@
 /**
  * @file lua_backend.hpp
- * @brief Abstract Lua backend interface
+ * @brief The part of LuaEngine that talks to Lua
  *
- * LuaBackend defines the interface that LuaEngine uses to interact
- * with Lua. This abstraction allows different Lua implementations
- * to be plugged in (e.g., LuaJIT, custom).
- *
- * The current implementation, LuaCApiBackend, calls the C API of Lua.
- *
- * Design Philosophy:
- * - Minimal surface area for swapping backends
- * - Value-based interface (LuaValue) isolates engine from Lua details
- * - Supports compilation, evaluation, coroutines, and registration
+ * LuaBackend calls the C API of Lua directly. It compiles and runs code, and passes
+ * values, functions and registered types between C++ and Lua.
  *
  * Thread Safety:
- * Implementations are NOT required to be thread-safe. LuaEngine
- * handles synchronization at a higher level.
+ * Not thread-safe. LuaEngine handles synchronization at a higher level.
  *
  * Memory Management:
- * LuaValue objects are owned by the caller. Backend implementations
- * should use reference counting or registry references for Lua objects.
+ * LuaValue objects are owned by the caller.
  */
 
 #pragma once
@@ -132,25 +122,20 @@ using LuaNativeFunc = std::function<std::vector<std::unique_ptr<LuaValue>>(
 using LuaPredicateFunc = std::function<bool(lua_State* L, const std::vector<std::unique_ptr<LuaValue>>& args)>;
 
 /**
- * @brief Abstract Lua backend interface
+ * @brief A Lua state, and what LuaEngine does with it
  *
- * Defines the contract that LuaEngine expects from a Lua backend.
- * All methods must be implemented by concrete backends.
- *
- * Thread Safety: NOT required to be thread-safe
+ * Thread Safety: NOT thread-safe
  */
 class LuaBackend {
   public:
-    virtual ~LuaBackend() = default;
+    LuaBackend();
+    ~LuaBackend();
 
-    /**
-     * @brief Create a new backend instance
-     *
-     * Factory method for creating backends.
-     *
-     * @return Unique pointer to a new backend
-     */
-    [[nodiscard]] static std::unique_ptr<LuaBackend> create();
+    // The Lua state has a pointer to this object, so it stays where it is.
+    LuaBackend(const LuaBackend&) = delete;
+    LuaBackend& operator=(const LuaBackend&) = delete;
+    LuaBackend(LuaBackend&&) = delete;
+    LuaBackend& operator=(LuaBackend&&) = delete;
 
     // ========================================================================
     // Compilation
@@ -165,7 +150,7 @@ class LuaBackend {
      * @param id Unique identifier for this compiled expression
      * @param code The Lua code to compile
      */
-    virtual void compileExpression(const std::string& id, const std::string& code) = 0;
+    void compileExpression(const std::string& id, const std::string& code);
 
     /**
      * @brief Compile an action
@@ -176,7 +161,7 @@ class LuaBackend {
      * @param id Unique identifier for this compiled action
      * @param code The Lua code to compile
      */
-    virtual void compileAction(const std::string& id, const std::string& code) = 0;
+    void compileAction(const std::string& id, const std::string& code);
 
     // ========================================================================
     // Execution
@@ -188,7 +173,7 @@ class LuaBackend {
      * @param id The compiled expression or action ID
      * @return Handle, valid until the code is removed or the state is reset
      */
-    [[nodiscard]] virtual int chunkHandle(const std::string& id) const = 0;
+    [[nodiscard]] int chunkHandle(const std::string& id) const;
 
     /**
      * @brief Run a compiled expression
@@ -196,44 +181,44 @@ class LuaBackend {
      * @param handle From chunkHandle()
      * @return Whether the result is truthy
      */
-    [[nodiscard]] virtual bool evaluate(int handle) = 0;
+    [[nodiscard]] bool evaluate(int handle);
 
     /**
      * @brief Run a compiled action
      *
      * @param handle From chunkHandle()
      */
-    virtual void executeAction(int handle) = 0;
+    void executeAction(int handle);
 
     /**
      * @brief Whether mistakes in rules are errors instead of nil or 0
      *
      * See LuaEngine::setStrict().
      */
-    virtual void setStrict(bool strict) = 0;
+    void setStrict(bool strict);
 
     /**
      * @brief Start setting the parameters for one or more pieces of code
      */
-    virtual void beginRun() = 0;
+    void beginRun();
 
     /**
      * @brief Set which names the next code may use although they are missing
      *
      * @param names Must stay valid until the code has run
      */
-    virtual void setOptionalNames(const std::vector<std::string>& names) = 0;
+    void setOptionalNames(const std::vector<std::string>& names);
 
     /// @brief End the last beginRun() and remove the parameters set since. Lua code that
     /// kept a reference to an object parameter can no longer reach the object.
-    virtual void endRun() = 0;
+    void endRun();
 
     /// @brief Give the parameters set since the last beginRun() their values again, after
     /// Lua code that may have changed them
-    virtual void restoreParameters() = 0;
+    void restoreParameters();
 
     /// @brief Set the global `context` to the table with this getResult function
-    virtual void setContextFunction(int (*getResult)(lua_State*)) = 0;
+    void setContextFunction(int (*getResult)(lua_State*));
 
     // ========================================================================
     // Coroutines
@@ -245,7 +230,7 @@ class LuaBackend {
      * @param id The compiled code ID
      * @return Opaque handle to the coroutine
      */
-    [[nodiscard]] virtual void* createCoroutine(const std::string& id) = 0;
+    [[nodiscard]] void* createCoroutine(const std::string& id);
 
     /**
      * @brief Resume a coroutine
@@ -253,7 +238,7 @@ class LuaBackend {
      * @param handle The coroutine handle
      * @return true if coroutine finished, false if yielded
      */
-    [[nodiscard]] virtual bool resumeCoroutine(void* handle) = 0;
+    [[nodiscard]] bool resumeCoroutine(void* handle);
 
     /**
      * @brief Close a coroutine
@@ -262,7 +247,7 @@ class LuaBackend {
      *
      * @param handle The coroutine handle
      */
-    virtual void closeCoroutine(void* handle) = 0;
+    void closeCoroutine(void* handle);
 
     // ========================================================================
     // Reference Lifecycle
@@ -275,7 +260,7 @@ class LuaBackend {
      *
      * @param id The compiled code ID
      */
-    virtual void removeCompiled(const std::string& id) = 0;
+    void removeCompiled(const std::string& id);
 
     // ========================================================================
     // Globals
@@ -287,7 +272,7 @@ class LuaBackend {
      * @param name The global name
      * @param value The value to set
      */
-    virtual void setGlobal(const std::string& name, const LuaValue& value) = 0;
+    void setGlobal(const std::string& name, const LuaValue& value);
 
     /**
      * @brief Get a global variable
@@ -295,14 +280,14 @@ class LuaBackend {
      * @param name The global name
      * @return The value, or nil if not found
      */
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> getGlobal(const std::string& name) = 0;
+    [[nodiscard]] std::unique_ptr<LuaValue> getGlobal(const std::string& name);
 
     /**
      * @brief Clear all custom globals
      *
      * Removes globals that were set via setGlobal().
      */
-    virtual void clearGlobals() = 0;
+    void clearGlobals();
 
     // ========================================================================
     // Native Function / Predicate Registration
@@ -314,7 +299,7 @@ class LuaBackend {
      * @param name The function name in Lua
      * @param func The C++ function to call
      */
-    virtual void registerFunction(const std::string& name, LuaNativeFunc func) = 0;
+    void registerFunction(const std::string& name, LuaNativeFunc func);
 
     /**
      * @brief Register a predicate function
@@ -322,7 +307,10 @@ class LuaBackend {
      * @param name The predicate name in Lua
      * @param func The C++ predicate to call
      */
-    virtual void registerPredicate(const std::string& name, LuaPredicateFunc func) = 0;
+    void registerPredicate(const std::string& name, LuaPredicateFunc func);
+
+    /// @brief Find a registered predicate, or nullptr
+    LuaPredicateFunc* getPredicate(const std::string& name);
 
     // ========================================================================
     // State Management
@@ -333,59 +321,60 @@ class LuaBackend {
      *
      * Called during engine initialization.
      */
-    virtual void openLibraries() = 0;
+    void openLibraries();
 
     /**
      * @brief Get the underlying Lua state
      *
      * @return The lua_State pointer
      */
-    [[nodiscard]] virtual lua_State* state() const = 0;
+    [[nodiscard]] lua_State* state() const;
 
     /**
-     * @brief Get a native state wrapper (unused by LuaCApiBackend)
+     * @brief Whether the current Lua state is still open
      *
-     * @return Native state pointer, or nullptr if not supported
+     * Set to false just before the state is closed. LuaValue objects hold a copy, so that
+     * they do not use a state that is gone.
      */
-    [[nodiscard]] virtual void* nativeState() const = 0;
+    [[nodiscard]] std::shared_ptr<const bool> aliveFlag() const;
 
     /**
      * @brief Reset the Lua state
      *
      * Closes and recreates the Lua state.
      */
-    virtual void reset() = 0;
+    void reset();
 
     /**
      * @brief Force garbage collection
      */
-    virtual void collectGarbage() = 0;
+    void collectGarbage();
 
     /**
      * @brief Get current memory usage
      *
      * @return Memory used in kilobytes
      */
-    [[nodiscard]] virtual size_t memoryUsageKB() const = 0;
+    [[nodiscard]] size_t memoryUsageKB() const;
 
     // ========================================================================
     // Value Creation Helpers
     // ========================================================================
 
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeNil() = 0;
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeBool(bool value) = 0;
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeInt(std::int64_t value) = 0;
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeDouble(double value) = 0;
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeString(const std::string& value) = 0;
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makeString(const char* value) = 0;
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> makePointer(void* ptr) = 0;
+    [[nodiscard]] std::unique_ptr<LuaValue> makeNil();
+    [[nodiscard]] std::unique_ptr<LuaValue> makeBool(bool value);
+    [[nodiscard]] std::unique_ptr<LuaValue> makeInt(std::int64_t value);
+    [[nodiscard]] std::unique_ptr<LuaValue> makeDouble(double value);
+    [[nodiscard]] std::unique_ptr<LuaValue> makeString(const std::string& value);
+    [[nodiscard]] std::unique_ptr<LuaValue> makeString(const char* value);
+    [[nodiscard]] std::unique_ptr<LuaValue> makePointer(void* ptr);
 
     /**
      * @brief Create a new empty table
      *
      * @return A new table value
      */
-    [[nodiscard]] virtual std::unique_ptr<LuaValue> createTable() = 0;
+    [[nodiscard]] std::unique_ptr<LuaValue> createTable();
 
     // ========================================================================
     // Type / Action Binding
@@ -396,14 +385,14 @@ class LuaBackend {
      *
      * @param registry The type registry
      */
-    virtual void bindTypes(TypeRegistry* registry) = 0;
+    void bindTypes(TypeRegistry* registry);
 
     /**
      * @brief Bind registered actions to Lua
      *
      * @param callbacks The action callbacks
      */
-    virtual void bindActions(ActionCallbacks* callbacks) = 0;
+    void bindActions(ActionCallbacks* callbacks);
 
     /**
      * @brief Set a rule parameter as a global, until endRun()
@@ -415,8 +404,12 @@ class LuaBackend {
      * @param type The type of the value, or what it points to
      * @param registry The type registry
      */
-    virtual void setParameter(const std::string& name, const std::any& value,
-                              const std::optional<std::type_index>& type, TypeRegistry* registry) = 0;
+    void setParameter(const std::string& name, const std::any& value, const std::optional<std::type_index>& type,
+                      TypeRegistry* registry);
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> pImpl_;
 };
 
 } // namespace fastrules

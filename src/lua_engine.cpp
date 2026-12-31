@@ -32,7 +32,7 @@
  * - Separate Lua state per engine
  * - Safe for parallel execution with different engines
  *
- * @see lua_backend_c_api.cpp for backend implementation
+ * @see lua_backend.cpp for backend implementation
  */
 
 #include "fastrules/lua_engine.hpp"
@@ -302,7 +302,7 @@ std::vector<std::string> extractParameterNames(const std::string& expression) {
 }
 
 // Helper: convert std::any to LuaValue via backend. Must accept the same types
-// as pushAny() in lua_backend_c_api.cpp, which converts rule parameters;
+// as pushAny() in lua_backend.cpp, which converts rule parameters;
 // otherwise a value works in a rule but is nil in a coroutine or global.
 std::unique_ptr<LuaValue> anyToLuaValue(LuaBackend& backend, const std::any& value) {
     if (!value.has_value()) {
@@ -408,7 +408,7 @@ std::uint64_t LuaEngine::nextInstanceId() noexcept {
     return counter.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
-LuaEngine::LuaEngine() : backend_(LuaBackend::create()) {
+LuaEngine::LuaEngine() : backend_(std::make_unique<LuaBackend>()) {
     backend_->openLibraries();
     setupEnvironment();
     registerPredicates();

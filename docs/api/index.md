@@ -43,7 +43,7 @@ See [C API documentation](c_api.html) for full details.
 
 ## LuaEngine
 
-Compiles and executes Lua expressions (behind `LuaBackend`, which `LuaCApiBackend` implements).
+Compiles and executes Lua expressions.
 
 ```cpp
 LuaEngine engine;

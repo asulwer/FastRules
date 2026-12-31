@@ -11,7 +11,7 @@ nav_order: 4
 #include <fastrules/type_registry.hpp>
 ```
 
-Backend-neutral storage for C++ type descriptors. Used by `LuaEngine` and consumed by `LuaBackend` implementations.
+Storage for C++ type descriptors. Used by `LuaEngine` and consumed by `LuaBackend`.
 
 ## TypeField
 

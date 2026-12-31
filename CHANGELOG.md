@@ -24,8 +24,9 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
   Before, it only warned and left the extension out.
 - The vcpkg libraries are up to date: Lua 5.5.1, SOCI 4.1.4, SQLite 3.55.0, fmt 12.2.1,
   pugixml 1.16. SOCI 4.0 still works, except for SQL Server.
-- `LuaBridge3Backend` is now `LuaCApiBackend`, in `fastrules/lua_backend_c_api.hpp`. It
-  always called the C API of Lua directly. Code that only uses `LuaEngine` is not affected.
+- `LuaBackend` is a normal class instead of an interface. `LuaBridge3Backend`, the only class
+  that implemented it, is part of it now, and `LuaBackend::create` and `nativeState` are gone.
+  Code that only uses `LuaEngine` is not affected.
 
 ### Removed
 - LuaBridge3. It was downloaded and installed, but nothing used it. The CMake option

@@ -142,6 +142,7 @@ message(STATUS "Lua provider: ${FASTRULES_LUA_PROVIDER}")
 set(FASTRULES_CORE_SOURCES
     src/action_callback.cpp
     src/async_workflow.cpp
+    src/lua_backend.cpp
     src/lua_engine.cpp
     src/rule.cpp
     src/rule_context.cpp
@@ -162,9 +163,6 @@ set(FASTRULES_CORE_SOURCES
     src/sandbox.cpp
 )
 
-# Backend-specific sources
-list(APPEND FASTRULES_CORE_SOURCES src/lua_backend_factory.cpp src/lua_backend_c_api.cpp)
-
 # C API sources (always included - part of core)
 list(APPEND FASTRULES_CORE_SOURCES src/c_api.cpp)
 
@@ -181,7 +179,6 @@ set(FASTRULES_PUBLIC_HEADERS
     include/fastrules/engine_pool.hpp
     include/fastrules/logger.hpp
     include/fastrules/lua_backend.hpp
-    include/fastrules/lua_backend_c_api.hpp
     include/fastrules/lua_engine.hpp
     include/fastrules/parameter_validator.hpp
     include/fastrules/performance_counters.hpp
