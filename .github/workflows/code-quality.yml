@@ -25,7 +25,7 @@ jobs:
     name: Check Formatting
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Pinned deliberately. `apt install clang-format` installs whatever the
       # runner image currently ships (18 today, previously 17), and different
@@ -58,7 +58,7 @@ jobs:
     name: Cppcheck Static Analysis
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install cppcheck
         run: |
@@ -91,7 +91,7 @@ jobs:
 
       - name: Upload results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cppcheck-report
           path: cppcheck-output.log
@@ -100,7 +100,7 @@ jobs:
     name: Check Header Guards
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check header guards
         run: |
