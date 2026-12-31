@@ -8,6 +8,11 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Changed
+- Errors from compiling a rule, and the one about a missing dependency, name the rule as well
+  as its id: `Rule 'adult' (id 2): Failed to compile expression`. A rule without a name still
+  gives `Rule '2'`.
+
 ## [2026.12.31-2] - 2026-12-31
 
 ### Changed

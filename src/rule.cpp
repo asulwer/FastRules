@@ -354,6 +354,12 @@ void validateChildDependencies(const Rule& rule, const RuleIndex& topLevel) {
     }
 }
 
+/// How errors name a rule: by its name and id, or by its id if it has no name.
+std::string describeRule(const Rule& rule) {
+    return rule.name.empty() ? "Rule '" + std::to_string(rule.id) + "'"
+                             : "Rule '" + rule.name + "' (id " + std::to_string(rule.id) + ")";
+}
+
 /// Make the result of a child rule known to the rules after it.
 void storeChildResult(RuleContext& context, const detail::RunState& state, const Rule& rule, const RuleResult& result) {
     if (state.keepsResults) {
@@ -448,7 +454,7 @@ void Rule::compile(LuaEngine& engine) {
         auto validation = ExpressionValidator::validate(expression);
         if (!validation.valid) {
             std::ostringstream oss;
-            oss << "Rule '" << id << "': Expression validation failed\n";
+            oss << describeRule(*this) << ": Expression validation failed\n";
             oss << "  Expression: " << expression << "\n";
             oss << "  Errors:\n";
             for (const auto& err : validation.errors) {
@@ -466,9 +472,8 @@ void Rule::compile(LuaEngine& engine) {
             compilation.refs.expression = engine.compileExpression(expression);
             compilation.refs.isAlwaysTrue = isLiteralTrue(expression);
         } catch (const std::exception& e) {
-            throw RuleCompilationException("Rule '" + std::to_string(id)
-                                           + "': Failed to compile expression\n  Expression: " + expression
-                                           + "\n  Error: " + e.what());
+            throw RuleCompilationException(describeRule(*this) + ": Failed to compile expression\n  Expression: "
+                                           + expression + "\n  Error: " + e.what());
         }
     }
 
@@ -476,7 +481,7 @@ void Rule::compile(LuaEngine& engine) {
         auto validation = ExpressionValidator::validate(action);
         if (!validation.valid) {
             std::ostringstream oss;
-            oss << "Rule '" << std::to_string(id) << "': Action validation failed\n";
+            oss << describeRule(*this) << ": Action validation failed\n";
             oss << "  Action: " << action << "\n";
             oss << "  Errors:\n";
             for (const auto& err : validation.errors) {
@@ -487,8 +492,8 @@ void Rule::compile(LuaEngine& engine) {
         try {
             compilation.refs.action = engine.compileAction(action);
         } catch (const std::exception& e) {
-            throw RuleCompilationException("Rule '" + std::to_string(id) + "': Failed to compile action\n  Action: "
-                                           + action + "\n  Error: " + e.what());
+            throw RuleCompilationException(describeRule(*this) + ": Failed to compile action\n  Action: " + action
+                                           + "\n  Error: " + e.what());
         }
     }
 
@@ -622,7 +627,8 @@ void Rule::validate(const std::vector<std::reference_wrapper<const Rule>>& allRu
     requireOneDependency(*this);
     const RuleIndex index(allRules);
     if (detail::hasDependency(*this) && index.dependencyOf(*this) == nullptr) {
-        throw RuleValidationException("Rule depends on non-existent rule: " + detail::dependencyText(*this));
+        throw RuleValidationException(describeRule(*this)
+                                      + " depends on non-existent rule: " + detail::dependencyText(*this));
     }
 
     // === Child rule dependencies ===
@@ -913,7 +919,9 @@ void Rule::run(LuaEngine& engine, RuleContext& context, const std::vector<RulePa
         context.setLastError(resultKey(), ex.what());
     } catch (const std::exception& ex) {
         log->error("Standard exception in rule {}: {}", ruleName(), ex.what());
-        const std::string message = "Rule '" + resultKey() + "': " + ex.what();
+        // An error from compiling names the rule itself.
+        const bool isNamed = dynamic_cast<const RuleCompilationException*>(&ex) != nullptr;
+        const std::string message = isNamed ? ex.what() : "Rule '" + resultKey() + "': " + ex.what();
         setFailure(result, message);
         context.setLastError(resultKey(), message);
     } catch (...) {
