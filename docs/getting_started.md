@@ -27,7 +27,7 @@ cmake --build build --config Release
 ctest --output-on-failure
 ```
 
-The core library (`fastrules`) needs Lua 5.4 and spdlog, from [vcpkg](https://vcpkg.io) or your system's packages. CMake FetchContent downloads LuaBridge3 automatically.
+The core library (`fastrules`) needs Lua 5.4 and spdlog, from [vcpkg](https://vcpkg.io) or your system's packages.
 
 ### Platform-Specific
 
@@ -72,7 +72,8 @@ With vcpkg, for example on Windows, list them in the `vcpkg.json` of your projec
 
 **CMake FetchContent:**
 ```cmake
-set(FASTRULES_BUILD_EXTENSIONS ON)  # only if you use the extensions
+# Only if you use the extensions
+set(FASTRULES_BUILD_EXTENSIONS ON)
 
 include(FetchContent)
 FetchContent_Declare(
@@ -107,9 +108,9 @@ target_link_libraries(your_app PRIVATE fastrules::fastrules fastrules::json fast
 |---|---|---|
 | `FASTRULES_BUILD_TESTS` | `OFF` | doctest test suite |
 | `FASTRULES_BUILD_EXAMPLES` | `OFF` | Example programs |
-| `FASTRULES_BUILD_EXTENSIONS` | `OFF` | JSON, XML, DB extensions |
-| `FASTRULES_DB_BACKEND` | `sqlite3` | Databases for the DB extension: `sqlite3`, `postgresql`, `mysql` |
-| `FASTRULES_LUA_BACKEND` | `luabridge3` | Lua binding backend (luabridge3 only) |
+| `FASTRULES_BUILD_EXTENSIONS` | `OFF` | JSON and XML extensions, and DB if you choose a database |
+| `FASTRULES_BUILD_JSON_EXT`, `FASTRULES_BUILD_XML_EXT` | `ON` | Turn one off to leave it out |
+| `FASTRULES_DB_BACKEND` | none | [Databases](extensions/db.md#choosing-a-database) for the DB extension: `sqlite3`, `postgresql`, `mysql`, `odbc` |
 
 ---
 

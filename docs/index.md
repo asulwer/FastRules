@@ -108,7 +108,7 @@ showcase; everything else is documented here.
 ### Extensions
 - ✅ **fastrules-json** — Load/save rules and workflows from JSON (nlohmann/json)
 - ✅ **fastrules-xml** — Load/save rules and workflows from XML (pugixml)
-- ✅ **fastrules-db** — Persist rules to PostgreSQL, MySQL, SQLite, etc. via SOCI
+- ✅ **fastrules-db** — Persist rules to SQLite, PostgreSQL, MySQL or SQL Server via SOCI
 
 ## Installation
 

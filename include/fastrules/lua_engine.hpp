@@ -13,9 +13,8 @@
  * - Execution timeout enforcement
  *
  * Architecture:
- * LuaEngine wraps a LuaBackend (currently LuaBridge3Backend) which abstracts
- * the underlying Lua implementation. This allows future backends (e.g., sol2)
- * without changing the public API.
+ * LuaBackend has the Lua state and calls the C API of Lua. LuaEngine adds locking,
+ * limits, and what rules need.
  *
  * Thread Safety:
  * - Construction: Thread-safe
@@ -711,7 +710,7 @@ class LuaEngine {
     // Components
     // ========================================================================
 
-    std::unique_ptr<LuaBackend> backend_; ///< The Lua backend implementation
+    std::unique_ptr<LuaBackend> backend_; ///< Has the Lua state
     TypeRegistry typeRegistry_;           ///< Registered C++ types
     ActionCallbacks actionCallbacks_;     ///< Registered action callbacks
 

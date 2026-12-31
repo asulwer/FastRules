@@ -49,7 +49,7 @@ cmake --build build
 ## Extension: fastrules-db
 
 **Purpose:** Database persistence via SOCI
-**Dependencies:** SOCI + backend library (postgresql, mysql, sqlite3, odbc)
+**Dependencies:** SOCI + the driver of the database (sqlite3, postgresql, mysql, odbc)
 **Files:**
 - `db/include/fastrules/db_repository.hpp`
 - `db/src/db_repository.cpp`
@@ -58,7 +58,7 @@ cmake --build build
 **Features:**
 - CRUD operations with transactions
 - Schema auto-creation (`createSchema()`)
-- Supports PostgreSQL, MySQL, SQLite, SQL Server, Oracle
+- Supports SQLite, PostgreSQL, MySQL/MariaDB and SQL Server; `db/src/db_dialect.hpp` has what differs
 - Connection factory for easy setup
 - Relational design: main `rules` table + `rule_parameters`, `rule_dependencies`, `rule_children`
 
@@ -107,7 +107,7 @@ cmake -B build -S . \
     -DFASTRULES_BUILD_EXTENSIONS=ON \
     -DFASTRULES_BUILD_JSON_EXT=ON \
     -DFASTRULES_BUILD_XML_EXT=ON \
-    -DFASTRULES_BUILD_DB_EXT=OFF
+    -DFASTRULES_DB_BACKEND=postgresql
 ```
 
 ## CI Integration

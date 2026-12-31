@@ -73,7 +73,7 @@ TEST_CASE("A workflow that cannot be saved completely is not saved at all") {
 }
 
 TEST_CASE("Loading never sees half of what another connection saves") {
-    if (postgresqlServer().empty()) {
+    if (TestServer::get().backend == "sqlite3") {
         return; // an SQLite database in memory has only one connection
     }
     const TestDatabase database;

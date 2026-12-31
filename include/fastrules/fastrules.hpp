@@ -15,7 +15,7 @@
  *
  * The library is organized into several namespaces and modules:
  * - Core: Rule, Workflow, RuleContext, RuleResult
- * - Engine: LuaEngine, LuaBackend, LuaBridge3Backend
+ * - Engine: LuaEngine, LuaBackend
  * - Types: TypeRegistry for binding C++ types to Lua
  * - Actions: ActionCallbacks for registering C++ functions as Lua actions
  * - Extensions (separate): JSON, XML, DB persistence
@@ -82,11 +82,8 @@
 /// @brief Main Lua scripting engine - compiles and executes Lua expressions
 #include "fastrules/lua_engine.hpp"
 
-/// @brief Abstract Lua backend interface
+/// @brief The part of LuaEngine that talks to Lua
 #include "fastrules/lua_backend.hpp"
-
-/// @brief LuaBridge3 backend implementation
-#include "fastrules/lua_backend_luabridge.hpp"
 
 // ============================================================================
 // Type System & Callbacks

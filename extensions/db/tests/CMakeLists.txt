@@ -6,6 +6,7 @@ add_executable(fastrules-db-tests
     test_db_repository_extended.cpp
     test_db_children_and_versions.cpp
     test_db_editing.cpp
+    test_db_text.cpp
 )
 set_property(TARGET fastrules-db-tests PROPERTY FOLDER "Extensions/DB/Tests")
 
@@ -25,16 +26,27 @@ if(WIN32)
 endif()
 if("sqlite3" IN_LIST FASTRULES_DB_BACKEND)
     add_test(NAME fastrules-db-tests COMMAND ${CMAKE_COMMAND} -E env --unset=FASTRULES_TEST_POSTGRESQL
-        $<TARGET_FILE:fastrules-db-tests>)
+        --unset=FASTRULES_TEST_SQLSERVER $<TARGET_FILE:fastrules-db-tests>)
     set_tests_properties(fastrules-db-tests PROPERTIES ENVIRONMENT_MODIFICATION "${_environment}")
 endif()
-if("postgresql" IN_LIST FASTRULES_DB_BACKEND)
-    add_test(NAME fastrules-db-tests-postgresql COMMAND ${CMAKE_COMMAND}
-        "-DTESTS=$<TARGET_FILE:fastrules-db-tests>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/postgresql"
-        -P "${FASTRULES_ROOT_DIR}/tests/cmake/test_postgresql.cmake")
-    set_tests_properties(fastrules-db-tests-postgresql PROPERTIES
-        ENVIRONMENT_MODIFICATION "${_environment}" SKIP_REGULAR_EXPRESSION "SKIPPED")
-endif()
+# These need a server, and are skipped without one. There are no tests for MySQL.
+set(_server_postgresql postgresql)
+set(_server_odbc sqlserver)
+foreach(_backend postgresql odbc)
+    if(_backend IN_LIST FASTRULES_DB_BACKEND)
+        set(_server ${_server_${_backend}})
+        # Only its own server: the variable of the other would take precedence.
+        set(_other_servers POSTGRESQL SQLSERVER)
+        string(TOUPPER ${_server} _name)
+        list(REMOVE_ITEM _other_servers ${_name})
+        list(TRANSFORM _other_servers REPLACE "(.+)" "FASTRULES_TEST_\\1=unset:")
+        add_test(NAME fastrules-db-tests-${_server} COMMAND ${CMAKE_COMMAND}
+            "-DTESTS=$<TARGET_FILE:fastrules-db-tests>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/${_server}"
+            -P "${FASTRULES_ROOT_DIR}/tests/cmake/test_${_server}.cmake")
+        set_tests_properties(fastrules-db-tests-${_server} PROPERTIES
+            ENVIRONMENT_MODIFICATION "${_environment};${_other_servers}" SKIP_REGULAR_EXPRESSION "SKIPPED")
+    endif()
+endforeach()
 
 # On Windows, copy runtime dependencies next to the test executable so they are found
 # without relying on PATH.

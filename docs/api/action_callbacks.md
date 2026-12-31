@@ -11,7 +11,7 @@ nav_order: 5
 #include <fastrules/action_callback.hpp>
 ```
 
-Backend-neutral storage for C++ callback handlers. Used by `LuaEngine` and bound to Lua by `LuaBackend` implementations.
+Storage for C++ callback handlers. Used by `LuaEngine` and bound to Lua by `LuaBackend`.
 
 ## Handler Signature
 

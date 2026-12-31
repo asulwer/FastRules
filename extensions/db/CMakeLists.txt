@@ -4,13 +4,22 @@ project(fastrules-db LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# One or more, for example "sqlite3;postgresql"
-set(FASTRULES_DB_BACKEND "sqlite3" CACHE STRING "Database backends: postgresql, mysql, sqlite3")
+# One or more, for example "sqlite3;postgresql". Only their drivers are needed. SOCI offers
+# more, but the tables would have to be defined for them: see src/db_dialect.hpp.
+set(FASTRULES_DB_BACKEND "" CACHE STRING
+    "Databases: sqlite3, postgresql, mysql (also MariaDB), odbc (SQL Server)")
+option(FASTRULES_DB_POSTGRESQL_TLS "With vcpkg: encrypted connections to PostgreSQL; brings OpenSSL" OFF)
+if(NOT FASTRULES_DB_BACKEND)
+    message(FATAL_ERROR "Choose the databases for the DB extension: set FASTRULES_DB_BACKEND to one or more of "
+        "sqlite3, postgresql, mysql, odbc.")
+endif()
 foreach(_backend IN LISTS FASTRULES_DB_BACKEND)
-    if(NOT _backend MATCHES "^(postgresql|mysql|sqlite3)$")
-        message(FATAL_ERROR "FASTRULES_DB_BACKEND: unknown backend '${_backend}'. Use postgresql, mysql or sqlite3.")
+    if(NOT _backend MATCHES "^(sqlite3|postgresql|mysql|odbc)$")
+        message(FATAL_ERROR "FASTRULES_DB_BACKEND: unknown database '${_backend}'. "
+            "Use one or more of: sqlite3, postgresql, mysql, odbc.")
     endif()
 endforeach()
+message(STATUS "FastRules DB extension: ${FASTRULES_DB_BACKEND}")
 
 set(FASTRULES_CORE_TARGET fastrules)
 # Not CMAKE_SOURCE_DIR: with FetchContent, that is the project that uses FastRules.
@@ -21,13 +30,16 @@ set(FASTRULES_INCLUDE_DIR ${FASTRULES_ROOT_DIR}/include)
 list(APPEND CMAKE_MODULE_PATH "${FASTRULES_ROOT_DIR}/cmake")
 find_package(FastRulesSOCI COMPONENTS ${FASTRULES_DB_BACKEND})
 if(NOT FastRulesSOCI_FOUND)
-    message(WARNING "The DB extension will not be built. ${FastRulesSOCI_NOT_FOUND_MESSAGE}. "
-        "Install SOCI with the vcpkg features db (SQLite) or postgresql, or with libsoci-dev on Ubuntu.")
-    return()
+    message(FATAL_ERROR "The DB extension needs SOCI with these databases: ${FASTRULES_DB_BACKEND}. "
+        "${FastRulesSOCI_NOT_FOUND_MESSAGE}.\n"
+        "With vcpkg, SOCI needs the features of the same names. On Ubuntu, install libsoci-dev. "
+        "To build without the DB extension, leave FASTRULES_DB_BACKEND empty.")
 endif()
 
 add_library(fastrules-db STATIC
+    src/db_dialect.hpp
     src/db_repository.cpp
+    src/db_text.hpp
     include/fastrules/db_bool.hpp
     include/fastrules/db_repository.hpp
 )
@@ -55,10 +67,17 @@ foreach(_backend IN LISTS FASTRULES_DB_BACKEND)
     target_compile_definitions(fastrules-db PRIVATE FASTRULES_DB_${_name})
 endforeach()
 
-# SOCI's header for PostgreSQL includes the one of PostgreSQL itself.
+# SOCI's headers include those of the databases.
 if("postgresql" IN_LIST FASTRULES_DB_BACKEND)
     find_package(PostgreSQL REQUIRED)
     target_include_directories(fastrules-db PRIVATE ${PostgreSQL_INCLUDE_DIRS})
+endif()
+if("mysql" IN_LIST FASTRULES_DB_BACKEND)
+    find_path(FASTRULES_MYSQL_INCLUDE_DIR mysql.h PATH_SUFFIXES mysql mariadb REQUIRED)
+    target_include_directories(fastrules-db PRIVATE ${FASTRULES_MYSQL_INCLUDE_DIR})
+endif()
+if("odbc" IN_LIST FASTRULES_DB_BACKEND)
+    target_compile_definitions(fastrules-db PRIVATE NOMINMAX) # for windows.h
 endif()
 
 # Examples

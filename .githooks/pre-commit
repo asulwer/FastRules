@@ -27,8 +27,10 @@ GIT_DIR="$git_dir" GIT_WORK_TREE="$work/src" GIT_INDEX_FILE="$work/index" \
 
 # Use cmake and vcpkg from the environment, else the ones in Visual Studio.
 vcpkg=${VCPKG_ROOT:-}
+databases="sqlite3;postgresql"
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
+    databases="$databases;odbc" # SQL Server, with LocalDB
     vswhere="$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Visual Studio/Installer/vswhere.exe"
     if [ -x "$vswhere" ]; then
         vs=$(cygpath -u "$("$vswhere" -latest -products '*' -property installationPath | tr -d '\r')")
@@ -48,12 +50,11 @@ set -- -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_E
 targets="fastrules_tests fastrules-json-tests fastrules-xml-tests"
 if [ -n "$vcpkg" ]; then
     set -- "$@" "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" \
-        "-DVCPKG_MANIFEST_FEATURES=tests;json;xml;db;postgresql" \
-        "-DFASTRULES_DB_BACKEND=sqlite3;postgresql"
+        -UVCPKG_MANIFEST_FEATURES "-DFASTRULES_DB_BACKEND=$databases"
     targets="$targets fastrules-db-tests"
 else
     say "vcpkg was not found, using system packages without the DB extension."
-    set -- "$@" -DFASTRULES_BUILD_DB_EXT=OFF
+    set -- "$@" -DFASTRULES_DB_BACKEND=
 fi
 
 # Always configure: that is what picks up new test files. Build only the test

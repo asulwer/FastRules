@@ -19,13 +19,10 @@
  * Test Framework: doctest
  */
 
+#include <chrono>
 #include <doctest/doctest.h>
 #include <fastrules.hpp>
 #include <fastrules/rate_limiter.hpp>
-#ifdef FASTRULES_USE_SOL2
-#include <sol/sol.hpp>
-#endif
-#include <chrono>
 #include <thread>
 
 using namespace fastrules;
@@ -549,7 +546,7 @@ TEST_CASE("LuaEngine handles boolean string conversion") {
     params.emplace_back("x", &value);
 
     auto result = rule.execute(engine, ctx, params);
-    // Booleans through sol2 may not compare exactly; just verify no crash
+    // Booleans through a pointer may not compare exactly; just verify no crash
     REQUIRE(result.metrics.evaluationCount >= 0);
 }
 

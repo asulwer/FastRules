@@ -17,7 +17,7 @@ only the extension you need.
 
 ```
 include/fastrules/   Public headers (the API surface; heavily Doxygen-commented)
-include/lua.hpp      Wrapper so LuaBridge3 finds Lua (PUC-Rio Lua ships no lua.hpp)
+include/lua.hpp      C++ wrapper for the headers of Lua (PUC-Rio Lua ships no lua.hpp)
 src/                 Core library implementation (.cpp for each subsystem)
 tests/               Core test suite (doctest), one test_*.cpp per subsystem
 examples/            ~20 runnable examples + csharp_example/ python_example/ (FFI via C API)
@@ -25,7 +25,7 @@ stress/              Stress tests (FASTRULES_BUILD_STRESS_TESTS=ON)
 extensions/          Optional persistence libraries, each its own CMake target:
   ├── json/          fastrules-json  (nlohmann/json)
   ├── xml/           fastrules-xml   (pugixml)
-  ├── db/            fastrules-db    (SOCI; PostgreSQL/MySQL/SQLite)
+  ├── db/            fastrules-db    (SOCI; SQLite/PostgreSQL/MySQL/SQL Server)
   └── include/fastrules/repository.hpp   shared repository interface
 docs/                Jekyll/GitHub Pages docs (api/, advanced/, extensions/)
 cmake/               Config templates, CodeCoverage, copy_test_dlls helper
@@ -57,7 +57,7 @@ The public umbrella header is `include/fastrules/fastrules.hpp` (include as
   thread-safe via `shared_mutex`.
 - **RuleResult** (`rule_result.hpp`) — success/failure + metadata.
 - **LuaEngine** (`lua_engine.hpp`) — compiles/executes Lua; `clone()` for
-  per-thread states. **LuaBackend / LuaBridge3Backend** abstract the binding.
+  per-thread states. **LuaBackend** is the part that calls the C API of Lua.
 - **TypeRegistry** (`type_registry.hpp`) + `type_registration_macro.hpp` — bind
   C++ structs/enums into Lua. **ActionCallbacks** (`action_callback.hpp`) —
   register C++ functions callable from Lua actions.
@@ -87,21 +87,22 @@ The public umbrella header is `include/fastrules/fastrules.hpp` (include as
 Requirements: **CMake 3.28+**, **C++23 compiler** (GCC 13+, Clang 17+, MSVC 2022+),
 Git. Dependencies come from **vcpkg manifest mode** (auto-enabled when `vcpkg.json`
 is present): `lua` (≥5.4.6), `spdlog`, plus per-feature `doctest`, `nlohmann-json`,
-`pugixml`, `soci`. **LuaBridge3** is header-only and pulled via `FetchContent`.
+`pugixml`, `soci`.
 
 ### Core build options (all default OFF)
 | Option | Effect |
 |---|---|
 | `FASTRULES_BUILD_TESTS` | Build `fastrules_tests` (doctest) |
 | `FASTRULES_BUILD_EXAMPLES` | Build the examples |
-| `FASTRULES_BUILD_EXTENSIONS` | Build JSON + XML + DB extensions (turn one off with e.g. `FASTRULES_BUILD_DB_EXT=OFF`) |
+| `FASTRULES_BUILD_EXTENSIONS` | Build the JSON + XML extensions, and DB if `FASTRULES_DB_BACKEND` is set |
 | `FASTRULES_BUILD_STRESS_TESTS` | Build `stress/` |
 | `FASTRULES_BUILD_COVERAGE` | Coverage instrumentation (MSVC: OpenCppCoverage) |
 | `FASTRULES_BUILD_SHARED` | Build shared lib (DLL/.so/.dylib) instead of static |
 
-Note: enabling `FASTRULES_BUILD_EXTENSIONS` turns on JSON, XML **and** DB
-(`FASTRULES_BUILD_*_EXT` default to it). CI passes `-DFASTRULES_BUILD_DB=OFF`
-on Ubuntu because SOCI isn't in apt.
+Note: enabling `FASTRULES_BUILD_EXTENSIONS` turns on JSON and XML, and DB only if
+`FASTRULES_DB_BACKEND` chooses the databases: `sqlite3`, `postgresql`, `mysql`, `odbc` (SQL Server). A missing SOCI is
+then an error.
+`cmake/VcpkgFeatures.cmake` derives the vcpkg features from these options.
 
 ### Typical commands
 ```bash
@@ -174,7 +175,8 @@ or `... --test-case="*cache*"`.
   (links `fastrules` automatically).
 - **New extension**: create `extensions/<name>/{src,include/fastrules,tests}/`
   with its own `CMakeLists.txt`, `add_subdirectory` it from
-  `extensions/CMakeLists.txt`, and add a vcpkg feature in `vcpkg.json`.
+  `extensions/CMakeLists.txt`, add a vcpkg feature in `vcpkg.json`, and choose it in
+  `cmake/VcpkgFeatures.cmake`.
   Guideline: extensions **only add** to the API,
   never modify core; keep extension version in lockstep with core. See
   `extensions/README.md` and `extensions/IMPLEMENTATION.md`.
@@ -184,7 +186,9 @@ or `... --test-case="*cache*"`.
 CI (`.github/workflows/`) runs on push/PR to `master`:
 - **Windows** (MSVC) for both `lua54` and `luajit` backends, with extensions + DB. Compiles the
   tests but does not run them; the commit hook does.
-- **Ubuntu** (GCC) with extensions, DB off (no SOCI in apt). Runs the tests.
+- **Ubuntu** (GCC) with extensions and SQLite. Runs the tests.
+- **postgresql**: the DB extension with a real server on Ubuntu. SQL Server is only tested
+  by the commit hook on Windows, with LocalDB. MySQL has no tests, on purpose.
 - **Sanitizers**: TSan and ASan+UBSan on Ubuntu/Clang (extensions off).
 - Separate workflows for lint, code-quality and docs.
 

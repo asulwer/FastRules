@@ -26,8 +26,7 @@ or database support as needed.
 - Git (for FetchContent dependencies)
 
 Core dependencies (`lua`, `spdlog`) are resolved automatically via vcpkg
-manifest mode; LuaBridge3 is fetched via CMake FetchContent. No manual setup
-required.
+manifest mode. No manual setup required.
 
 ## Getting Started
 

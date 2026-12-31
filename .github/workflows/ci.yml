@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/AppData/Local/vcpkg/archives
-          key: vcpkg-windows-${{ matrix.lua-backend }}-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-windows-${{ matrix.lua-backend }}-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
           restore-keys: |
             vcpkg-windows-${{ matrix.lua-backend }}-
 
@@ -47,7 +47,7 @@ jobs:
       - name: Configure (Lua 5.4)
         if: matrix.lua-backend == 'lua54'
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON "-DFASTRULES_DB_BACKEND=sqlite3;postgresql" -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db;postgresql" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON "-DFASTRULES_DB_BACKEND=sqlite3;postgresql;odbc" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
 
       # NOTE: FASTRULES_USE_LUAJIT is not implemented in CMakeLists.txt, so this
       # leg currently builds the same configuration as lua54. Kept so the matrix
@@ -55,7 +55,7 @@ jobs:
       - name: Configure (LuaJIT)
         if: matrix.lua-backend == 'luajit'
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DVCPKG_MANIFEST_FEATURES="tests;json;xml;db" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=sqlite3 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
 
       - name: Build
         run: cmake --build build --config Release
@@ -70,10 +70,10 @@ jobs:
           sudo apt update
           # libspdlog-dev is required: CMakeLists does find_package(spdlog CONFIG
           # REQUIRED) unconditionally, and its absence was what failed configure.
-          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev nlohmann-json3-dev libpugixml-dev libsqlite3-dev libsoci-dev
+          sudo apt install -y liblua5.4-dev libspdlog-dev doctest-dev nlohmann-json3-dev libpugixml-dev libsqlite3-dev libsoci-dev libboost-date-time-dev
 
       - name: Configure
-        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON
+        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DFASTRULES_BUILD_TESTS=ON -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=sqlite3
 
       - name: Build
         run: cmake --build build
@@ -113,7 +113,6 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      # --no-tests=error: a missing SOCI only gives a warning when configuring.
       - name: Test
         env:
           FASTRULES_TEST_POSTGRESQL: host=localhost dbname=fastrules user=fastrules

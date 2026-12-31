@@ -1,8 +1,6 @@
-#include "fastrules/lua_backend_luabridge.hpp"
-#include "fastrules/action_callback.hpp"
 #include "fastrules/lua_backend.hpp"
+#include "fastrules/action_callback.hpp"
 #include "fastrules/type_registry.hpp"
-#include <LuaBridge/LuaBridge.h>
 #include <algorithm>
 #include <any>
 #include <cstddef>
@@ -15,18 +13,18 @@
 
 namespace fastrules {
 
-// Forward declaration of LuaBridge3Backend for predicate handler
-class LuaBridge3Backend;
+// Forward declaration of LuaBackend for predicate handler
+class LuaBackend;
 
 // Static helper to call predicates - defined after the class
 static int luaPredicateCallHandler(lua_State* L);
 
 // ============================================================================
-// LuaBridgeValue -- wraps a Lua registry reference as LuaValue
+// LuaRegistryValue -- wraps a Lua registry reference as LuaValue
 // ============================================================================
-class LuaBridgeValue : public LuaValue {
+class LuaRegistryValue : public LuaValue {
   public:
-    LuaBridgeValue() : L_(nullptr), ref_(LUA_REFNIL) {}
+    LuaRegistryValue() : L_(nullptr), ref_(LUA_REFNIL) {}
 
     /**
      * @param L          the Lua state the value lives in
@@ -36,7 +34,7 @@ class LuaBridgeValue : public LuaValue {
      *                   LuaValue that outlives a resetState() degrades to nil
      *                   instead of unref-ing a destroyed state.
      */
-    explicit LuaBridgeValue(lua_State* L, int stackIndex, std::shared_ptr<const bool> alive = nullptr)
+    explicit LuaRegistryValue(lua_State* L, int stackIndex, std::shared_ptr<const bool> alive = nullptr)
         : L_(L), alive_(std::move(alive)) {
         if (L_) {
             lua_pushvalue(L_, stackIndex);
@@ -46,18 +44,19 @@ class LuaBridgeValue : public LuaValue {
         }
     }
 
-    ~LuaBridgeValue() override {
+    ~LuaRegistryValue() override {
         if (valid()) {
             luaL_unref(L_, LUA_REGISTRYINDEX, ref_);
         }
     }
 
     // Move constructor / assignment
-    LuaBridgeValue(LuaBridgeValue&& other) noexcept : L_(other.L_), ref_(other.ref_), alive_(std::move(other.alive_)) {
+    LuaRegistryValue(LuaRegistryValue&& other) noexcept
+        : L_(other.L_), ref_(other.ref_), alive_(std::move(other.alive_)) {
         other.ref_ = LUA_NOREF;
     }
 
-    LuaBridgeValue& operator=(LuaBridgeValue&& other) noexcept {
+    LuaRegistryValue& operator=(LuaRegistryValue&& other) noexcept {
         if (this != &other) {
             if (valid()) {
                 luaL_unref(L_, LUA_REGISTRYINDEX, ref_);
@@ -71,8 +70,8 @@ class LuaBridgeValue : public LuaValue {
     }
 
     // Disable copy
-    LuaBridgeValue(const LuaBridgeValue&) = delete;
-    LuaBridgeValue& operator=(const LuaBridgeValue&) = delete;
+    LuaRegistryValue(const LuaRegistryValue&) = delete;
+    LuaRegistryValue& operator=(const LuaRegistryValue&) = delete;
 
     /// True when the referenced Lua state is still open and the ref is real.
     [[nodiscard]] bool valid() const {
@@ -239,15 +238,15 @@ class LuaBridgeValue : public LuaValue {
 
     [[nodiscard]] std::unique_ptr<LuaValue> get(const std::string& key) const override {
         if (!valid()) {
-            return std::make_unique<LuaBridgeValue>();
+            return std::make_unique<LuaRegistryValue>();
         }
         push();
         if (!lua_istable(L_, -1)) {
             lua_pop(L_, 1);
-            return std::make_unique<LuaBridgeValue>();
+            return std::make_unique<LuaRegistryValue>();
         }
         lua_getfield(L_, -1, key.c_str());
-        auto val = std::make_unique<LuaBridgeValue>(L_, -1, alive_);
+        auto val = std::make_unique<LuaRegistryValue>(L_, -1, alive_);
         lua_pop(L_, 2); // pop value and table
         return val;
     }
@@ -260,8 +259,8 @@ class LuaBridgeValue : public LuaValue {
             lua_pop(L_, 1);
             return;
         }
-        if (auto* lbVal = dynamic_cast<const LuaBridgeValue*>(&value)) {
-            lbVal->push();
+        if (auto* registryValue = dynamic_cast<const LuaRegistryValue*>(&value)) {
+            registryValue->push();
         } else {
             lua_pushnil(L_);
         }
@@ -547,14 +546,14 @@ int writeEnum(lua_State* L) {
 } // namespace
 
 // ============================================================================
-// LuaBridge3Backend implementation
+// LuaBackend implementation
 // ============================================================================
 // Registry key (its address) under which the backend pointer is stashed.
 // Using the registry rather than a global keeps it out of reach of Lua code,
 // which could otherwise overwrite or delete a plain global.
 static const char kBackendPtrKey = 0;
 
-struct LuaBridge3Backend::Impl {
+struct LuaBackend::Impl {
     lua_State* L = nullptr;
     std::unordered_map<std::string, int> compiled_;  // id -> registry ref
     std::unordered_map<int, lua_State*> coroutines_; // registry ref -> thread
@@ -606,19 +605,19 @@ struct LuaBridge3Backend::Impl {
         lua_pop(L, 1);
         throw std::runtime_error(error);
     }
-    // Shared with every LuaBridgeValue handed out; set to false just before
+    // Shared with every LuaRegistryValue handed out; set to false just before
     // lua_close() so stale values cannot touch a destroyed state.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 };
 
-LuaBridge3Backend::LuaBridge3Backend() : pImpl_(std::make_unique<Impl>()) {
+LuaBackend::LuaBackend() : pImpl_(std::make_unique<Impl>()) {
     pImpl_->L = luaL_newstate();
     if (!pImpl_->L) {
         throw std::runtime_error("Failed to create Lua state");
     }
 }
 
-LuaBridge3Backend::~LuaBridge3Backend() {
+LuaBackend::~LuaBackend() {
     if (pImpl_->L) {
         // Release all compiled refs
         for (auto& [id, ref] : pImpl_->compiled_) {
@@ -632,11 +631,11 @@ LuaBridge3Backend::~LuaBridge3Backend() {
     }
 }
 
-std::shared_ptr<const bool> LuaBridge3Backend::aliveFlag() const {
+std::shared_ptr<const bool> LuaBackend::aliveFlag() const {
     return pImpl_->alive;
 }
 
-void LuaBridge3Backend::openLibraries() {
+void LuaBackend::openLibraries() {
     luaL_openlibs(pImpl_->L);
 
     // Store backend pointer in the registry for closures to access action
@@ -656,24 +655,19 @@ void LuaBridge3Backend::openLibraries() {
 
 // Fetch the backend pointer stashed by openLibraries(). Returns nullptr if
 // absent. Leaves the Lua stack balanced.
-static LuaBridge3Backend* backendFromRegistry(lua_State* L) {
+static LuaBackend* backendFromRegistry(lua_State* L) {
     lua_pushlightuserdata(L, const_cast<char*>(&kBackendPtrKey));
     lua_rawget(L, LUA_REGISTRYINDEX);
-    auto* backend = static_cast<LuaBridge3Backend*>(lua_touserdata(L, -1));
+    auto* backend = static_cast<LuaBackend*>(lua_touserdata(L, -1));
     lua_pop(L, 1);
     return backend;
 }
 
-lua_State* LuaBridge3Backend::state() const {
+lua_State* LuaBackend::state() const {
     return pImpl_->L;
 }
 
-void* LuaBridge3Backend::nativeState() const {
-    // LuaBridge3 doesn't expose a native state wrapper like sol::state
-    return nullptr;
-}
-
-void LuaBridge3Backend::reset() {
+void LuaBackend::reset() {
     // Release all compiled refs
     for (auto& [id, ref] : pImpl_->compiled_) {
         luaL_unref(pImpl_->L, LUA_REGISTRYINDEX, ref);
@@ -711,15 +705,15 @@ void LuaBridge3Backend::reset() {
     openLibraries();
 }
 
-void LuaBridge3Backend::collectGarbage() {
+void LuaBackend::collectGarbage() {
     lua_gc(pImpl_->L, LUA_GCCOLLECT, 0);
 }
 
-size_t LuaBridge3Backend::memoryUsageKB() const {
+size_t LuaBackend::memoryUsageKB() const {
     return static_cast<size_t>(lua_gc(pImpl_->L, LUA_GCCOUNT, 0));
 }
 
-void LuaBridge3Backend::compileExpression(const std::string& id, const std::string& code) {
+void LuaBackend::compileExpression(const std::string& id, const std::string& code) {
     std::string wrapped = "return " + code;
     int status = luaL_loadstring(pImpl_->L, wrapped.c_str());
     if (status != LUA_OK) {
@@ -738,7 +732,7 @@ void LuaBridge3Backend::compileExpression(const std::string& id, const std::stri
     pImpl_->compiled_[id] = ref;
 }
 
-void LuaBridge3Backend::compileAction(const std::string& id, const std::string& code) {
+void LuaBackend::compileAction(const std::string& id, const std::string& code) {
     int status = luaL_loadstring(pImpl_->L, code.c_str());
     if (status != LUA_OK) {
         const char* msg = lua_tostring(pImpl_->L, -1);
@@ -755,7 +749,7 @@ void LuaBridge3Backend::compileAction(const std::string& id, const std::string& 
     pImpl_->compiled_[id] = ref;
 }
 
-int LuaBridge3Backend::chunkHandle(const std::string& id) const {
+int LuaBackend::chunkHandle(const std::string& id) const {
     const auto it = pImpl_->compiled_.find(id);
     if (it == pImpl_->compiled_.end()) {
         throw std::runtime_error("Not compiled: " + id);
@@ -763,7 +757,7 @@ int LuaBridge3Backend::chunkHandle(const std::string& id) const {
     return it->second;
 }
 
-bool LuaBridge3Backend::evaluate(int handle) {
+bool LuaBackend::evaluate(int handle) {
     const RunningCode running(pImpl_->runningCode_);
     lua_State* L = pImpl_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
@@ -775,7 +769,7 @@ bool LuaBridge3Backend::evaluate(int handle) {
     return result;
 }
 
-void LuaBridge3Backend::executeAction(int handle) {
+void LuaBackend::executeAction(int handle) {
     const RunningCode running(pImpl_->runningCode_);
     lua_State* L = pImpl_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
@@ -784,19 +778,19 @@ void LuaBridge3Backend::executeAction(int handle) {
     }
 }
 
-void LuaBridge3Backend::setStrict(bool strict) {
+void LuaBackend::setStrict(bool strict) {
     pImpl_->strict_ = strict;
 }
 
-void LuaBridge3Backend::beginRun() {
+void LuaBackend::beginRun() {
     pImpl_->runs_.push_back({pImpl_->parameters_.size()});
 }
 
-void LuaBridge3Backend::setOptionalNames(const std::vector<std::string>& names) {
+void LuaBackend::setOptionalNames(const std::vector<std::string>& names) {
     pImpl_->runs_.back().optionalNames = &names;
 }
 
-void LuaBridge3Backend::endRun() {
+void LuaBackend::endRun() {
     const std::size_t first = pImpl_->runs_.back().firstParameter;
     pImpl_->runs_.pop_back();
     while (pImpl_->parameters_.size() > first) {
@@ -810,7 +804,7 @@ void LuaBridge3Backend::endRun() {
     }
 }
 
-void LuaBridge3Backend::restoreParameters() {
+void LuaBackend::restoreParameters() {
     lua_State* L = pImpl_->L;
     for (std::size_t i = pImpl_->runs_.back().firstParameter; i < pImpl_->parameters_.size(); ++i) {
         const BoundParameter& parameter = pImpl_->parameters_[i];
@@ -825,7 +819,7 @@ void LuaBridge3Backend::restoreParameters() {
     }
 }
 
-void LuaBridge3Backend::setContextFunction(int (*getResult)(lua_State*)) {
+void LuaBackend::setContextFunction(int (*getResult)(lua_State*)) {
     lua_State* L = pImpl_->L;
     pImpl_->pushGlobal("context");
     if (!lua_istable(L, -1)) {
@@ -840,7 +834,7 @@ void LuaBridge3Backend::setContextFunction(int (*getResult)(lua_State*)) {
     lua_pop(L, 1);
 }
 
-int LuaBridge3Backend::Impl::unknownGlobal(lua_State* L) {
+int LuaBackend::Impl::unknownGlobal(lua_State* L) {
     const auto* self = static_cast<const Impl*>(lua_touserdata(L, lua_upvalueindex(1)));
     if (self->strict_ && self->runningCode_ > 0 && !self->runs_.empty()) {
         const char* name = luaL_tolstring(L, 2, nullptr);
@@ -864,7 +858,7 @@ int LuaBridge3Backend::Impl::unknownGlobal(lua_State* L) {
     return 1;
 }
 
-void* LuaBridge3Backend::createCoroutine(const std::string& id) {
+void* LuaBackend::createCoroutine(const std::string& id) {
     auto it = pImpl_->compiled_.find(id);
     if (it == pImpl_->compiled_.end()) {
         return nullptr;
@@ -889,7 +883,7 @@ void* LuaBridge3Backend::createCoroutine(const std::string& id) {
     return handle;
 }
 
-bool LuaBridge3Backend::resumeCoroutine(void* handle) {
+bool LuaBackend::resumeCoroutine(void* handle) {
     int threadRef = static_cast<int>(reinterpret_cast<intptr_t>(handle));
     auto it = pImpl_->coroutines_.find(threadRef);
     if (it == pImpl_->coroutines_.end()) {
@@ -916,7 +910,7 @@ bool LuaBridge3Backend::resumeCoroutine(void* handle) {
     }
 }
 
-void LuaBridge3Backend::closeCoroutine(void* handle) {
+void LuaBackend::closeCoroutine(void* handle) {
     int threadRef = static_cast<int>(reinterpret_cast<intptr_t>(handle));
     auto it = pImpl_->coroutines_.find(threadRef);
     if (it != pImpl_->coroutines_.end()) {
@@ -925,7 +919,7 @@ void LuaBridge3Backend::closeCoroutine(void* handle) {
     }
 }
 
-void LuaBridge3Backend::removeCompiled(const std::string& id) {
+void LuaBackend::removeCompiled(const std::string& id) {
     auto it = pImpl_->compiled_.find(id);
     if (it != pImpl_->compiled_.end()) {
         luaL_unref(pImpl_->L, LUA_REGISTRYINDEX, it->second);
@@ -933,10 +927,10 @@ void LuaBridge3Backend::removeCompiled(const std::string& id) {
     }
 }
 
-void LuaBridge3Backend::setGlobal(const std::string& name, const LuaValue& value) {
-    // Handle LuaBridgeValue directly
-    if (auto* lbVal = dynamic_cast<const LuaBridgeValue*>(&value)) {
-        lbVal->push();
+void LuaBackend::setGlobal(const std::string& name, const LuaValue& value) {
+    // Handle LuaRegistryValue directly
+    if (auto* registryValue = dynamic_cast<const LuaRegistryValue*>(&value)) {
+        registryValue->push();
     } else {
         // Handle other LuaValue types by converting them to Lua stack values
         switch (value.type()) {
@@ -969,14 +963,14 @@ void LuaBridge3Backend::setGlobal(const std::string& name, const LuaValue& value
     pImpl_->globals_.insert(name);
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::getGlobal(const std::string& name) {
+std::unique_ptr<LuaValue> LuaBackend::getGlobal(const std::string& name) {
     pImpl_->pushGlobal(name);
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-void LuaBridge3Backend::clearGlobals() {
+void LuaBackend::clearGlobals() {
     for (const auto& name : pImpl_->globals_) {
         lua_pushnil(pImpl_->L);
         lua_setglobal(pImpl_->L, name.c_str());
@@ -984,7 +978,7 @@ void LuaBridge3Backend::clearGlobals() {
     pImpl_->globals_.clear();
 }
 
-void LuaBridge3Backend::registerFunction(const std::string& name, LuaNativeFunc func) {
+void LuaBackend::registerFunction(const std::string& name, LuaNativeFunc func) {
     pImpl_->nativeFuncs_[name] = std::move(func);
 
     // Store function pointer in registry
@@ -1004,7 +998,7 @@ static int luaPredicateCallHandler(lua_State* L);
 // Each backend instance will have its own predicates stored in the Impl
 // and we pass the name through the closure upvalue
 
-void LuaBridge3Backend::registerPredicate(const std::string& name, LuaPredicateFunc func) {
+void LuaBackend::registerPredicate(const std::string& name, LuaPredicateFunc func) {
     // Store the predicate function in the predicates map.
     //
     // insert_or_assign moves `func` exactly once. The previous
@@ -1050,7 +1044,7 @@ static int luaPredicateCallHandler(lua_State* L) {
     // Get the predicate name from upvalue index 1
     const char* name = lua_tostring(L, lua_upvalueindex(1));
     // Get the backend instance from upvalue index 2
-    auto* backend = static_cast<LuaBridge3Backend*>(lua_touserdata(L, lua_upvalueindex(2)));
+    auto* backend = static_cast<LuaBackend*>(lua_touserdata(L, lua_upvalueindex(2)));
 
     if (!name || !backend) {
         return luaL_error(L, "Invalid predicate call - missing name or backend");
@@ -1069,7 +1063,7 @@ static int luaPredicateCallHandler(lua_State* L) {
         std::vector<std::unique_ptr<LuaValue>> args;
         args.reserve(static_cast<size_t>(nargs));
         for (int i = 1; i <= nargs; ++i) {
-            args.push_back(std::make_unique<LuaBridgeValue>(L, i, backend->aliveFlag()));
+            args.push_back(std::make_unique<LuaRegistryValue>(L, i, backend->aliveFlag()));
         }
 
         try {
@@ -1094,7 +1088,7 @@ static int luaPredicateCallHandler(lua_State* L) {
 }
 
 // Helper to get a predicate by name (used by the static handler)
-LuaPredicateFunc* LuaBridge3Backend::getPredicate(const std::string& name) {
+LuaPredicateFunc* LuaBackend::getPredicate(const std::string& name) {
     auto it = pImpl_->predicates_.find(name);
     if (it != pImpl_->predicates_.end() && it->second) {
         return &it->second;
@@ -1102,58 +1096,58 @@ LuaPredicateFunc* LuaBridge3Backend::getPredicate(const std::string& name) {
     return nullptr;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makeNil() {
+std::unique_ptr<LuaValue> LuaBackend::makeNil() {
     lua_pushnil(pImpl_->L);
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makeBool(bool value) {
+std::unique_ptr<LuaValue> LuaBackend::makeBool(bool value) {
     lua_pushboolean(pImpl_->L, value);
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makeInt(std::int64_t value) {
+std::unique_ptr<LuaValue> LuaBackend::makeInt(std::int64_t value) {
     lua_pushinteger(pImpl_->L, static_cast<lua_Integer>(value));
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makeDouble(double value) {
+std::unique_ptr<LuaValue> LuaBackend::makeDouble(double value) {
     lua_pushnumber(pImpl_->L, value);
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makeString(const std::string& value) {
+std::unique_ptr<LuaValue> LuaBackend::makeString(const std::string& value) {
     lua_pushlstring(pImpl_->L, value.c_str(), value.length());
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makeString(const char* value) {
+std::unique_ptr<LuaValue> LuaBackend::makeString(const char* value) {
     lua_pushstring(pImpl_->L, value);
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::makePointer(void* ptr) {
+std::unique_ptr<LuaValue> LuaBackend::makePointer(void* ptr) {
     lua_pushlightuserdata(pImpl_->L, ptr);
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
 
-std::unique_ptr<LuaValue> LuaBridge3Backend::createTable() {
+std::unique_ptr<LuaValue> LuaBackend::createTable() {
     lua_newtable(pImpl_->L);
-    auto val = std::make_unique<LuaBridgeValue>(pImpl_->L, -1, pImpl_->alive);
+    auto val = std::make_unique<LuaRegistryValue>(pImpl_->L, -1, pImpl_->alive);
     lua_pop(pImpl_->L, 1);
     return val;
 }
@@ -1162,7 +1156,7 @@ std::unique_ptr<LuaValue> LuaBridge3Backend::createTable() {
 // Type / Action binding
 // ============================================================================
 
-void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
+void LuaBackend::bindTypes(TypeRegistry* registry) {
     if (registry == nullptr || (registry == pImpl_->boundRegistry_ && registry->revision() == pImpl_->boundRevision_)) {
         return;
     }
@@ -1228,7 +1222,7 @@ void LuaBridge3Backend::bindTypes(TypeRegistry* registry) {
     }
 }
 
-void LuaBridge3Backend::bindActions(ActionCallbacks* callbacks) {
+void LuaBackend::bindActions(ActionCallbacks* callbacks) {
     if (!callbacks)
         return;
 
@@ -1315,8 +1309,8 @@ static std::optional<lua_Integer> enumValue(const std::any& value, const std::op
     return enumeration != nullptr ? enumeration->toInteger(value) : std::nullopt;
 }
 
-void LuaBridge3Backend::setParameter(const std::string& name, const std::any& value,
-                                     const std::optional<std::type_index>& type, TypeRegistry* registry) {
+void LuaBackend::setParameter(const std::string& name, const std::any& value,
+                              const std::optional<std::type_index>& type, TypeRegistry* registry) {
     lua_State* L = pImpl_->L;
     BoundParameter parameter{.name = &name, .value = &value};
 

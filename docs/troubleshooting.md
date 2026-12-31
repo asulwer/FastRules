@@ -34,20 +34,6 @@ brew install lua
 vcpkg install lua
 ```
 
-### Linker errors for sol2
-
-**Error:**
-```
-undefined reference to `sol::state::state()`
-```
-
-**Cause:** sol2 is header-only but requires Lua library to be linked.
-
-**Solution:** Ensure Lua is linked after FastRules:
-```cmake
-target_link_libraries(your_target fastrules lua)
-```
-
 ### Missing extension headers
 
 **Error:**
@@ -229,12 +215,12 @@ Rule 'age-check': unknown field 'active' (known fields: id name description isAc
 
 **Error:**
 ```
-DbConnectionException: Could not connect to database
+soci::soci_error: Cannot establish connection to the database
 ```
 
 **Check:**
-1. SOCI is properly installed: `sudo apt-get install libsoci-dev`
-2. Connection string format: `"postgresql://user:pass@host/db"`
+1. FastRules was built for this database: see `FASTRULES_DB_BACKEND`
+2. The [connection string](extensions/db.md#supported-backends) is the one for this database
 3. Database server is running
 
 ## Thread Safety Issues

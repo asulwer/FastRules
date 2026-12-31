@@ -8,6 +8,36 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Added
+- The DB extension works with SQL Server, through ODBC: `FASTRULES_DB_BACKEND=odbc`. It
+  needs SOCI 4.1.
+
+### Changed
+- `FASTRULES_DB_BACKEND` alone chooses the databases. With vcpkg you no longer name them a
+  second time in `VCPKG_MANIFEST_FEATURES`. The features are now called `db-sqlite3`,
+  `db-postgresql`, `db-mysql` and `db-odbc`, instead of `db` and `postgresql`. For
+  `postgresql-tls`, use `-DFASTRULES_DB_POSTGRESQL_TLS=ON`. If your build folder still has
+  the old names, configure once with `-UVCPKG_MANIFEST_FEATURES`.
+- The DB extension is only built if you choose a database with `FASTRULES_DB_BACKEND`. SQLite
+  is no longer the default. The JSON and XML extensions alone never need SOCI.
+- If you choose a database and SOCI or its driver is missing, CMake stops with an error.
+  Before, it only warned and left the extension out.
+- The vcpkg libraries are up to date: Lua 5.5.1, SOCI 4.1.4, SQLite 3.55.0, fmt 12.2.1,
+  pugixml 1.16. SOCI 4.0 still works, except for SQL Server.
+- `LuaBackend` is a normal class instead of an interface. `LuaBridge3Backend`, the only class
+  that implemented it, is part of it now, and `LuaBackend::create` and `nativeState` are gone.
+  Code that only uses `LuaEngine` is not affected.
+
+### Removed
+- LuaBridge3. It was downloaded and installed, but nothing used it. The CMake option
+  `FASTRULES_LUA_BACKEND`, which had one value, and the macro `FASTRULES_USE_LUABRIDGE3`
+  are gone as well.
+
+### Fixed
+- MySQL and MariaDB get table definitions of their own, for rules over 64 KB, names that
+  differ only in upper and lower case, and removing a rule from its workflows with it.
+  They are still not tested. Tables that already exist keep their old definition.
+
 ## [2026.12.31] - 2026-12-31
 
 Only the documentation changed.

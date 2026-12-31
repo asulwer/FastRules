@@ -29,22 +29,26 @@
         }
       ]
     },
-    "db": {
-      "description": "Database persistence via SOCI with SQLite3 support",
+    "db-sqlite3": {
+      "description": "The DB extension with SQLite",
       "dependencies": [
         {
           "name": "soci",
-          "features": ["sqlite3"],
+          "features": [
+            "sqlite3"
+          ],
           "default-features": false
         }
       ]
     },
-    "postgresql": {
-      "description": "Database persistence via SOCI with PostgreSQL; works with or without the db feature",
+    "db-postgresql": {
+      "description": "The DB extension with PostgreSQL",
       "dependencies": [
         {
           "name": "soci",
-          "features": ["postgresql"],
+          "features": [
+            "postgresql"
+          ],
           "default-features": false
         },
         {
@@ -53,19 +57,47 @@
         }
       ]
     },
-    "postgresql-tls": {
+    "db-postgresql-tls": {
       "description": "Encrypted connections to PostgreSQL; brings OpenSSL",
       "dependencies": [
         {
           "name": "libpq",
-          "features": ["openssl"],
+          "features": [
+            "openssl"
+          ],
+          "default-features": false
+        }
+      ]
+    },
+    "db-mysql": {
+      "description": "The DB extension with MySQL or MariaDB; the client of MySQL brings OpenSSL",
+      "dependencies": [
+        {
+          "name": "soci",
+          "features": [
+            "mysql"
+          ],
+          "default-features": false
+        }
+      ]
+    },
+    "db-odbc": {
+      "description": "The DB extension with SQL Server, through ODBC",
+      "dependencies": [
+        {
+          "name": "soci",
+          "features": [
+            "odbc"
+          ],
           "default-features": false
         }
       ]
     },
     "tests": {
       "description": "Build test suite",
-      "dependencies": ["doctest"]
+      "dependencies": [
+        "doctest"
+      ]
     }
   }
 }

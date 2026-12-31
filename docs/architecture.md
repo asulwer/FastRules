@@ -128,7 +128,7 @@ Each extension:
 - `Rule` is not sealed (C++ doesn't have the concept), but `isCompiled` flag prevents modification
 - `RuleContext` uses `shared_mutex` for thread-safe result storage
 - `LuaEngine` registry manages Lua reference lifetime
-- LuaBridge3 provides type-safe C++ bindings
+- Values passed between C++ and Lua are checked against their registered types
 
 ## Performance Characteristics
 
@@ -193,9 +193,8 @@ repo.flush();
 ```cpp
 #include <fastrules/db_repository.hpp>
 
-// Requires SOCI session
-soci::session sql("sqlite3://rules.db");
-fastrules::ext::DbRuleRepository repo(sql);
+auto session = fastrules::ext::DbConnectionFactory::create("sqlite3", "rules.db");
+fastrules::ext::DbRuleRepository repo(session);
 repo.save(rule);
 auto found = repo.findById("rule-id");
 ```

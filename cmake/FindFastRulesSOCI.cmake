@@ -7,6 +7,11 @@
 
 find_package(SOCI CONFIG QUIET)
 
+set(_fastrules_soci_41_core Core)
+set(_fastrules_soci_41_sqlite3 SQLite3)
+set(_fastrules_soci_41_postgresql PostgreSQL)
+set(_fastrules_soci_41_mysql MySQL)
+set(_fastrules_soci_41_odbc ODBC)
 set(_fastrules_soci_missing "")
 if(NOT SOCI_FOUND)
     find_path(FASTRULES_SOCI_INCLUDE_DIR soci/soci.h)
@@ -19,9 +24,10 @@ foreach(_fastrules_soci_part IN ITEMS core LISTS FastRulesSOCI_FIND_COMPONENTS)
     if(TARGET fastrules_soci_${_fastrules_soci_part})
         continue()
     endif()
-    # Static builds of SOCI add a suffix to the target names.
+    # The names of SOCI 4.1, then those of 4.0, where static builds add a suffix.
     set(_fastrules_soci_link "")
-    foreach(_fastrules_soci_target SOCI::soci_${_fastrules_soci_part} SOCI::soci_${_fastrules_soci_part}_static)
+    foreach(_fastrules_soci_target SOCI::${_fastrules_soci_41_${_fastrules_soci_part}}
+            SOCI::soci_${_fastrules_soci_part} SOCI::soci_${_fastrules_soci_part}_static)
         if(NOT _fastrules_soci_link AND TARGET ${_fastrules_soci_target})
             set(_fastrules_soci_link ${_fastrules_soci_target})
         endif()
@@ -42,6 +48,16 @@ foreach(_fastrules_soci_part IN ITEMS core LISTS FastRulesSOCI_FIND_COMPONENTS)
         target_include_directories(fastrules_soci_${_fastrules_soci_part} INTERFACE ${FASTRULES_SOCI_INCLUDE_DIR})
     endif()
 endforeach()
+
+# FastRules also calls ODBC itself, to choose the isolation level.
+if("odbc" IN_LIST FastRulesSOCI_FIND_COMPONENTS)
+    find_package(ODBC QUIET)
+    if(NOT TARGET ODBC::ODBC)
+        list(APPEND _fastrules_soci_missing "ODBC")
+    elseif(TARGET fastrules_soci_odbc)
+        target_link_libraries(fastrules_soci_odbc INTERFACE ODBC::ODBC)
+    endif()
+endif()
 
 if(_fastrules_soci_missing)
     list(JOIN _fastrules_soci_missing ", " _fastrules_soci_missing)

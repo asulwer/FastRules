@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.28)
 # The version is the date and time of the source; see cmake/Version.cmake.
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/Version.cmake")
 fastrules_get_project_version("${CMAKE_CURRENT_LIST_DIR}" FASTRULES_PROJECT_VERSION)
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/VcpkgFeatures.cmake")
+fastrules_choose_vcpkg_features()
 project(fastrules VERSION ${FASTRULES_PROJECT_VERSION} LANGUAGES C CXX)
 message(STATUS "FastRules version ${PROJECT_VERSION}")
 
@@ -62,21 +64,26 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg.json")
     message(STATUS "vcpkg manifest mode enabled")
 endif()
 
-# Ensure our lua.hpp wrapper is found before any fetched Lua sources.
-# PUC-Rio Lua doesn't ship lua.hpp, but LuaBridge3 requires it.
+# Our lua.hpp: PUC-Rio Lua doesn't ship one.
 include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# Define options BEFORE collecting vcpkg features
+# cmake/VcpkgFeatures.cmake reads these options, before project()
 option(FASTRULES_BUILD_TESTS "Build tests" OFF)
 option(FASTRULES_BUILD_EXAMPLES "Build examples" OFF)
 option(FASTRULES_BUILD_STRESS_TESTS "Build stress tests" OFF)
 option(FASTRULES_BUILD_EXTENSIONS "Build optional persistence extensions" OFF)
 option(FASTRULES_BUILD_SHARED "Build as shared library (DLL/SO/Dylib)" OFF)
-# LuaBridge3 backend only
-set(FASTRULES_LUA_BACKEND "luabridge3" CACHE STRING "Lua binding backend")
 
-# When extensions are enabled, all three are built, unless one is turned off:
-# -DFASTRULES_BUILD_XML_EXT=OFF
+# One or more, for example "sqlite3;postgresql"; see extensions/db/CMakeLists.txt
+set(FASTRULES_DB_BACKEND "" CACHE STRING
+    "Databases for the DB extension: sqlite3, postgresql, mysql (also MariaDB), odbc (SQL Server)")
+
+# When extensions are enabled, JSON and XML are built, unless one is turned off:
+# -DFASTRULES_BUILD_XML_EXT=OFF. The DB extension needs SOCI, so it is only built if a
+# database is chosen.
+if(NOT FASTRULES_DB_BACKEND AND NOT DEFINED FASTRULES_BUILD_DB_EXT)
+    set(FASTRULES_BUILD_DB_EXT OFF)
+endif()
 foreach(_extension JSON XML DB)
     if(NOT FASTRULES_BUILD_EXTENSIONS)
         set(FASTRULES_BUILD_${_extension}_EXT OFF)
@@ -85,35 +92,12 @@ foreach(_extension JSON XML DB)
     endif()
 endforeach()
 
-# Collect requested vcpkg features based on build options.
-# NOTE: VCPKG_MANIFEST_FEATURES must be set as a CMake cache variable (e.g. via
-# -DVCPKG_MANIFEST_FEATURES=...) because vcpkg evaluates it before CMakeLists.txt runs.
-set(_FASTRULES_VCPKG_FEATURES "")
-if(FASTRULES_BUILD_TESTS)
-    list(APPEND _FASTRULES_VCPKG_FEATURES "tests")
-endif()
-if(FASTRULES_BUILD_EXTENSIONS)
-    list(APPEND _FASTRULES_VCPKG_FEATURES "json" "xml" "db")    
-endif()
-if(_FASTRULES_VCPKG_FEATURES)
-    message(STATUS "Requested vcpkg manifest features: ${_FASTRULES_VCPKG_FEATURES}")
+if(VCPKG_MANIFEST_FEATURES)
+    message(STATUS "vcpkg features: ${VCPKG_MANIFEST_FEATURES}")
 endif()
 
 # Suppress CTest dashboard targets from all dependencies
 #set_property(GLOBAL PROPERTY CTEST_TARGETS_ADDED 1)
-
-# Third-party dependencies: vcpkg provides everything except luabridge3,
-# which is header-only and not in the vcpkg registry.
-include(FetchContent)
-
-FetchContent_Declare(
-    luabridge3
-    # A fixed commit (2026-12-03, after 3.0-rc16), so that builds do not change by
-    # themselves. As an archive, because git can only fetch a commit with its whole
-    # history, which takes minutes.
-    URL https://github.com/kunitoki/LuaBridge3/archive/9825b29a6400fa6bc4b5f02b7628a74a6c01ec90.tar.gz
-    URL_HASH SHA256=4fe859e2af231d107f46a72625607dc84bf32ff609009c0e6af96ff9f2707ce7
-)
 
 # spdlog exports the same config package name from vcpkg and system packages
 # (libspdlog-dev), so a single lookup works everywhere.
@@ -154,20 +138,11 @@ else()
 endif()
 message(STATUS "Lua provider: ${FASTRULES_LUA_PROVIDER}")
 
-# Fetch LuaBridge3 (header-only, not available via vcpkg)
-FetchContent_MakeAvailable(luabridge3)
-if(TARGET luabridge3)
-    set_target_properties(luabridge3 PROPERTIES FOLDER "ThirdParty")
-endif()
-if(TARGET Documentation)
-    set_target_properties(Documentation PROPERTIES FOLDER "ThirdParty")
-    set_property(TARGET Documentation PROPERTY EXCLUDE_FROM_ALL TRUE)
-endif()
-
 # === fastrules library ===
 set(FASTRULES_CORE_SOURCES
     src/action_callback.cpp
     src/async_workflow.cpp
+    src/lua_backend.cpp
     src/lua_engine.cpp
     src/rule.cpp
     src/rule_context.cpp
@@ -188,9 +163,6 @@ set(FASTRULES_CORE_SOURCES
     src/sandbox.cpp
 )
 
-# Backend-specific sources
-list(APPEND FASTRULES_CORE_SOURCES src/lua_backend_factory.cpp src/lua_backend_luabridge.cpp)
-
 # C API sources (always included - part of core)
 list(APPEND FASTRULES_CORE_SOURCES src/c_api.cpp)
 
@@ -207,7 +179,6 @@ set(FASTRULES_PUBLIC_HEADERS
     include/fastrules/engine_pool.hpp
     include/fastrules/logger.hpp
     include/fastrules/lua_backend.hpp
-    include/fastrules/lua_backend_luabridge.hpp
     include/fastrules/lua_engine.hpp
     include/fastrules/parameter_validator.hpp
     include/fastrules/performance_counters.hpp
@@ -295,11 +266,6 @@ target_compile_features(fastrules PUBLIC cxx_std_23)
 
 # The same name as in an installed package.
 add_library(fastrules::fastrules ALIAS fastrules)
-
-# C API is part of the core library; export it when building shared
-target_include_directories(fastrules PRIVATE ${luabridge3_SOURCE_DIR}/Source)
-
-target_compile_definitions(fastrules PUBLIC FASTRULES_USE_LUABRIDGE3)
 
 # C API is part of the core library; export symbols with the same rules as the
 # rest of the library via fastrules_export.hpp / fastrules.h.
@@ -455,7 +421,7 @@ endif()
 if(FASTRULES_BUILD_EXAMPLES)
     set(FASTRULES_EXAMPLES
         simple_example
-        luabridge3_basic_example
+        basic_example
         core_only_example
         workflow_bubble_up
         parent_child_example
@@ -568,13 +534,6 @@ if(EXISTS ${json_SOURCE_DIR}/single_include/nlohmann)
     )
 endif()
 
-if(EXISTS ${luabridge3_SOURCE_DIR}/Source/LuaBridge)
-    install(DIRECTORY
-        ${luabridge3_SOURCE_DIR}/Source/LuaBridge
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-    )
-endif()
-
 # Create package config files
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(
@@ -630,7 +589,6 @@ if(FASTRULES_BUILD_TESTS)
             "-DCOMPONENTS=${_FASTRULES_COMPONENTS}"
             "-DDB_BACKEND=${FASTRULES_DB_BACKEND}"
             "-DVERSION=${PROJECT_VERSION}"
-            "-DLUABRIDGE_DIR=${luabridge3_SOURCE_DIR}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_fetchcontent.cmake")
     # It compiles on all cores, which would disturb tests that measure time.
     set_tests_properties(fetchcontent PROPERTIES RUN_SERIAL TRUE)

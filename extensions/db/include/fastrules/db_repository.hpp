@@ -22,6 +22,7 @@ namespace ext {
  *   PostgreSQL: "dbname=rules host=localhost user=fastrules password=***"
  *   MySQL:      "db=rules user=fastrules password=***"
  *   SQLite:     "rules.db"
+ *   SQL Server: "Driver={ODBC Driver 18 for SQL Server};Server=localhost;Database=rules;UID=fastrules;PWD=***"
  */
 class DbRuleRepository : public IRuleRepository {
   public:
@@ -175,7 +176,7 @@ class DbConnectionFactory {
   public:
     /**
      * Create a SOCI session for the given backend.
-     * Backend: "postgresql", "mysql", "sqlite3", "odbc"
+     * Backend: "sqlite3", "postgresql", "mysql" or "odbc", which is for SQL Server
      */
     static std::shared_ptr<soci::session> create(const std::string& backend, const std::string& connectionString);
 
