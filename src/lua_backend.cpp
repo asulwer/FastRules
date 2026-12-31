@@ -334,6 +334,7 @@ namespace {
 struct BoundType {
     TypeDescriptor descriptor;
     const bool* strict = nullptr;
+    const bool* isExpression = nullptr; ///< Whether an expression is running
     int metatable = LUA_NOREF;
 };
 
@@ -356,14 +357,22 @@ struct ActiveRun {
     const std::vector<std::string>* optionalNames = nullptr;
 };
 
+/// The code that is running, one piece inside another.
+struct Running {
+    int depth = 0;
+    bool isExpression = false; ///< The innermost one is an expression, which changes nothing
+};
+
 /// Counts how many pieces of code are running, one inside another.
 class RunningCode {
   public:
-    explicit RunningCode(int& depth) : depth_(depth) {
-        ++depth_;
+    RunningCode(Running& running, bool isExpression) : running_(running), wasExpression_(running.isExpression) {
+        ++running_.depth;
+        running_.isExpression = isExpression;
     }
     ~RunningCode() {
-        --depth_;
+        --running_.depth;
+        running_.isExpression = wasExpression_;
     }
     RunningCode(const RunningCode&) = delete;
     RunningCode& operator=(const RunningCode&) = delete;
@@ -371,7 +380,8 @@ class RunningCode {
     RunningCode& operator=(RunningCode&&) = delete;
 
   private:
-    int& depth_;
+    Running& running_;
+    bool wasExpression_;
 };
 
 /// A parameter that is currently set.
@@ -477,6 +487,10 @@ int writeMember(lua_State* L) {
     if (object == nullptr || *object == nullptr) {
         return *type->strict ? luaL_error(L, "this %s is only available while its rule runs", typeName) : 0;
     }
+    if (*type->isExpression) {
+        return luaL_error(L, "an expression cannot change %s.%s; move the change to the action", typeName,
+                          luaL_tolstring(L, 2, nullptr));
+    }
     lua_pushvalue(L, 2);
     lua_rawget(L, lua_upvalueindex(1));
     if (!lua_islightuserdata(L, -1)) {
@@ -567,7 +581,7 @@ struct LuaBackend::Impl {
     bool strict_ = true;
     std::vector<BoundParameter> parameters_; // of all runs in progress
     std::vector<ActiveRun> runs_;
-    int runningCode_ = 0; // C++ may read missing globals, but only while no rule runs
+    Running running_; // C++ may read missing globals, but only while no rule runs
     std::unordered_map<std::string, ObjectSlot> objects_;
 
     /// Forget everything that refers to the Lua state.
@@ -750,7 +764,7 @@ int LuaBackend::chunkHandle(const std::string& id) const {
 }
 
 bool LuaBackend::evaluate(int handle) {
-    const RunningCode running(pImpl_->runningCode_);
+    const RunningCode running(pImpl_->running_, true);
     lua_State* L = pImpl_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
     if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
@@ -762,7 +776,7 @@ bool LuaBackend::evaluate(int handle) {
 }
 
 void LuaBackend::executeAction(int handle) {
-    const RunningCode running(pImpl_->runningCode_);
+    const RunningCode running(pImpl_->running_, false);
     lua_State* L = pImpl_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, handle);
     if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
@@ -828,7 +842,7 @@ void LuaBackend::setContextFunction(int (*getResult)(lua_State*)) {
 
 int LuaBackend::Impl::unknownGlobal(lua_State* L) {
     const auto* self = static_cast<const Impl*>(lua_touserdata(L, lua_upvalueindex(1)));
-    if (self->strict_ && self->runningCode_ > 0 && !self->runs_.empty()) {
+    if (self->strict_ && self->running_.depth > 0 && !self->runs_.empty()) {
         const char* name = luaL_tolstring(L, 2, nullptr);
         const ActiveRun& run = self->runs_.back();
         for (std::size_t i = run.firstParameter; i < self->parameters_.size(); ++i) {
@@ -883,7 +897,7 @@ bool LuaBackend::resumeCoroutine(void* handle) {
     }
 
     lua_State* thread = it->second;
-    const RunningCode running(pImpl_->runningCode_);
+    const RunningCode running(pImpl_->running_, false);
     int nresults = 0;
     int status = lua_resume(thread, pImpl_->L, 0, &nresults);
 
@@ -1072,6 +1086,7 @@ void LuaBackend::bindTypes(TypeRegistry* registry) {
         auto type = std::make_unique<BoundType>();
         type->descriptor = descriptor;
         type->strict = &pImpl_->strict_;
+        type->isExpression = &pImpl_->running_.isExpression;
 
         // A field is a pointer to its TypeField, a method is a function. A method
         // comes before a field of the same name.

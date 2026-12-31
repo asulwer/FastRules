@@ -8,6 +8,12 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
 
 ## [Unreleased]
 
+### Changed
+- An expression that changes something is refused with an error that says so: "An expression
+  cannot change 'x'. Use == to compare, or move the change to the action". Before, `x = 1`
+  gave an error of Lua that did not say why, and a function inside the expression could change
+  variables and objects. Its own local variables are still free to change.
+
 ## [2026.12.31-1] - 2026-12-31
 
 ### Performance
