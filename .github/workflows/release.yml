@@ -47,15 +47,29 @@ jobs:
           cmake --build build_package --target run
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      # From the changelog. GitHub's own list compares with the wrong release: it cannot
+      # tell the order of names by version and the older ones by date.
+      - name: Write the notes
+        run: |
+          awk -v heading="## [$VERSION] " 'index($0, heading) == 1 { found = 1; next } /^## \[/ { found = 0 } found' \
+            CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          PREVIOUS=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | sed -n 2p)
+          cat >> notes.md <<END
+
+          **All changes:** https://github.com/$GITHUB_REPOSITORY/compare/$PREVIOUS...$VERSION
+
+          The archive holds the headers and static libraries for Linux x64 with the JSON and
+          XML extensions. To use it, see
+          [Getting Started](https://asulwer.github.io/FastRules/getting_started.html#package-managers).
+          For other systems, build from source.
+          END
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
           name: ${{ github.ref_name }}
-          body: |
-            The archive holds the headers and static libraries for Linux x64 with the JSON and
-            XML extensions. To use it, see
-            [Getting Started](https://asulwer.github.io/FastRules/getting_started.html#package-managers).
-            For other systems, build from source.
+          body_path: notes.md
           files: fastrules-*-linux-x64.tar.gz
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          make_latest: true

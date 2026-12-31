@@ -17,11 +17,12 @@ if(WIN32)
     set(ENV{PATH} "${work}/moved/bin;$ENV{PATH}")
 endif()
 
-# Two builds, configured at the same time: the core alone, and all components.
-# The first one's output is only shown if it is an error.
+# Two builds, configured at the same time: the core alone, and all components. The output
+# of the first one is only shown if it fails; see run_to_file.cmake for why it needs that.
 set(configure "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/../package" -G "${GENERATOR}" ${options})
 execute_process(
-    COMMAND ${configure} -B "${work}/core"
+    COMMAND "${CMAKE_COMMAND}" "-DLOG=${work}/core.log" -P "${CMAKE_CURRENT_LIST_DIR}/run_to_file.cmake" --
+        ${configure} -B "${work}/core"
     COMMAND ${configure} -B "${work}/build" "-DCOMPONENTS=${COMPONENTS}"
         "-DFASTRULES_DB_BACKEND=${DB_BACKEND}"
     RESULTS_VARIABLE results
