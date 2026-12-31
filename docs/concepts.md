@@ -49,9 +49,11 @@ engine.registerType<Customer>("Customer", [](auto& reg) {
     reg.bind("name", &Customer::name);
 });
 
-// Register action callbacks
-engine.registerAction("setProcessed", [](fastrules::LuaRef target, const auto& args) {
-    target.as<Customer*>()->processed = args[0].as<bool>();
+// Register functions that actions can call: notify("Alice", 3)
+engine.registerAction("notify", [](const std::any&, const std::vector<std::any>& args) {
+    const auto name = std::any_cast<std::string>(args.at(0));
+    const auto count = std::any_cast<double>(args.at(1));  // every number is a double
+    std::cout << name << ": " << count << "\n";
 });
 ```
 
@@ -92,6 +94,21 @@ params.emplace_back("customer", &customer);
 A rule does not declare its parameters: it uses their names. There is no limit to how many you
 pass, and every rule in the workflow gets the same list. The names must match exactly,
 including upper and lower case. If a name is given twice, every rule fails with an error.
+
+## Expressions Check, Actions Change
+
+An expression only checks: `x == 1`. To change something, such as `x = 1`, use the action. An
+expression that assigns is refused by `compile()`:
+
+```text
+An expression cannot change 'x'. Use == to compare, or move the change to the action
+```
+
+A function inside an expression may use local variables of its own. It cannot change
+parameters, objects or global variables.
+
+FastRules cannot tell what a C++ method does, so `customer:addBalance(10)` is accepted in an
+expression. Only call methods there that change nothing.
 
 ## When a Rule Fails
 

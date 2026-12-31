@@ -37,6 +37,7 @@
 
 #include "fastrules/lua_engine.hpp"
 #include "builtin_functions.hpp"
+#include "expression_changes.hpp"
 #include "fastrules/logger.hpp"
 #include "fastrules/parameter_validator.hpp"
 #include "fastrules/rule.hpp"
@@ -810,6 +811,10 @@ std::optional<int> LuaEngine::compileExpression(const std::string& expression) {
         return std::nullopt;
     }
 
+    if (const std::string change = detail::ExpressionChanges(expression).find(); !change.empty()) {
+        throw RuleCompilationException("An expression cannot change '" + change
+                                       + "'. Use == to compare, or move the change to the action");
+    }
     checkMembers(expression);
     std::vector<std::string> params = extractParameterNames(expression);
 
