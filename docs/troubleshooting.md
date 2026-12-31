@@ -71,7 +71,8 @@ cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON
 **Check:**
 1. Is the rule compiled? Call `workflow.compile(engine)` before executing
 2. Is the Lua expression valid? Try simple expressions first: `"true"`, `"1 == 1"`
-3. Are parameters bound? Check parameter names match expression variables
+3. Are parameters bound? Names must match exactly, including upper and lower case. If not,
+   the error is `unknown name '...'`
 
 **Debug:**
 ```cpp
@@ -79,11 +80,15 @@ auto results = workflow.execute(engine, params);
 for (const auto& r : results) {
     std::cout << "Rule " << r.ruleId << ": "
               << (r.isSuccess() ? "PASS" : "FAIL") << "\n";
-    if (!r.isSuccess() && r.exception.has_value()) {
-        std::cout << "  Error: " << r.exception->what() << "\n";
+    if (r.conditionNotMet) {
+        std::cout << "  The expression was false\n";
+    } else if (r.exception) {
+        std::cout << "  Reason: " << r.exception->what() << "\n";
     }
 }
 ```
+
+See [When a Rule Fails](concepts.md#when-a-rule-fails).
 
 ### Lua expression syntax errors
 

@@ -63,7 +63,8 @@ struct RuleResult {
     int ruleId = 0;
     bool success = false;
     bool skipped = false;                    // inactive, or a dependency failed
-    std::optional<RuleException> exception;  // why the rule failed
+    std::optional<RuleException> exception;  // why the rule did not succeed
+    bool conditionNotMet = false;            // the expression was false; not an error
     std::vector<RuleResult> childResults;
     bool timedOut = false;                   // failed because of its timeout
     bool cancelled = false;                  // stopped by a std::stop_token
@@ -87,6 +88,47 @@ For typed objects:
 Customer customer{"Alice", 25};
 params.emplace_back("customer", &customer);
 ```
+
+A rule does not declare its parameters: it uses their names. There is no limit to how many you
+pass, and every rule in the workflow gets the same list. The names must match exactly,
+including upper and lower case.
+
+## When a Rule Fails
+
+`execute` does not throw when a rule fails. An error inside a rule, such as a misspelled name,
+is an exception, but the rule catches it and stores it in its result. That way one broken rule
+does not hide the results of the others.
+
+**`exception` alone does not mean that something is broken.** It holds the reason whenever a rule
+did not succeed, also if its expression was simply false:
+
+| What happened | `exception` | Also set |
+|---|---|---|
+| The rule succeeded | empty | `success` |
+| The expression was false | `Expression evaluated to false` | `conditionNotMet` |
+| A name is misspelled | `... unknown name 'agee'` | |
+| A child rule failed | `Child rule ... failed` | see `childResults` for why |
+| It did not run, for example because a rule it depends on failed | `Dependency failed: ...` | `skipped` |
+
+For rules without children, this finds the errors:
+
+```cpp
+auto results = workflow.execute(engine, params);
+for (const auto& r : results) {
+    if (r.exception && !r.conditionNotMet && !r.skipped) {
+        std::cerr << r.ruleName << ": " << r.exception->what() << "\n";
+        // or, to stop here: throw *r.exception;
+    }
+}
+```
+
+`compile()` does throw, for example for a syntax error. It cannot find a misspelled parameter
+name, because it does not know which parameters you will pass. That error only appears when Lua
+reaches the name: in `age >= 18 and pricee < 10`, nobody notices `pricee` until `age` is 18 or
+more. So test each rule with values that reach every part of it.
+
+Misspelled fields, such as `customer.agee`, can be found by `compile()`: see
+[Mistakes in Rules](api/lua_engine.md#mistakes-in-rules).
 
 ## Dependencies
 
