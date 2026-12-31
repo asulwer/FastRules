@@ -13,22 +13,13 @@ if(WIN32)
         set(VCPKG_ROOT "${CMAKE_BINARY_DIR}/vcpkg_installed")
     endif()
 
-    # Get configuration-specific paths - ONLY copy DLLs matching current build config
-    set(VCPKG_BIN_DIR "${VCPKG_ROOT}/${VCPKG_TARGET_TRIPLET}/bin")
-    set(VCPKG_BIN_DIR_DEBUG "${VCPKG_ROOT}/${VCPKG_TARGET_TRIPLET}/debug/bin")
-    set(OUTPUT_DIR "$<TARGET_FILE_DIR:fastrules_db_example>")
-
-    # Only copy DLLs matching the current build configuration to avoid runtime conflicts
-    # Debug builds get debug DLLs, Release builds get release DLLs
+    # Only those of the current configuration. By pattern, because the names of SOCI's
+    # have its version in them.
     add_custom_command(TARGET fastrules_db_example POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<IF:$<CONFIG:Debug>,${VCPKG_BIN_DIR_DEBUG}/soci_core_4_0.dll,${VCPKG_BIN_DIR}/soci_core_4_0.dll>"
-            "$<IF:$<CONFIG:Debug>,${VCPKG_BIN_DIR_DEBUG}/soci_sqlite3_4_0.dll,${VCPKG_BIN_DIR}/soci_sqlite3_4_0.dll>"
-            "$<IF:$<CONFIG:Debug>,${VCPKG_BIN_DIR_DEBUG}/sqlite3.dll,${VCPKG_BIN_DIR}/sqlite3.dll>"
-            "$<IF:$<CONFIG:Debug>,${VCPKG_BIN_DIR_DEBUG}/lua.dll,${VCPKG_BIN_DIR}/lua.dll>"
-            "$<IF:$<CONFIG:Debug>,${VCPKG_BIN_DIR_DEBUG}/spdlogd.dll,${VCPKG_BIN_DIR}/spdlog.dll>"
-            "$<IF:$<CONFIG:Debug>,${VCPKG_BIN_DIR_DEBUG}/fmtd.dll,${VCPKG_BIN_DIR}/fmt.dll>"
-            "${OUTPUT_DIR}/"
+        COMMAND ${CMAKE_COMMAND}
+            -D "SRC_DIRS=${VCPKG_ROOT}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>bin"
+            -D "DST_DIR=$<TARGET_FILE_DIR:fastrules_db_example>"
+            -P "${FASTRULES_ROOT_DIR}/cmake/copy_test_dlls.cmake"
         COMMENT "Copying dependency DLLs ($<CONFIG>)"
     )
 
@@ -38,7 +29,7 @@ if(WIN32)
         add_custom_command(TARGET fastrules_db_example POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${FASTRULES_DLL}"
-                "${OUTPUT_DIR}/"
+                "$<TARGET_FILE_DIR:fastrules_db_example>/"
             COMMENT "Copying fastrules.dll"
         )
     endif()

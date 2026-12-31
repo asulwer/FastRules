@@ -215,12 +215,12 @@ Rule 'age-check': unknown field 'active' (known fields: id name description isAc
 
 **Error:**
 ```
-DbConnectionException: Could not connect to database
+soci::soci_error: Cannot establish connection to the database
 ```
 
 **Check:**
-1. SOCI is properly installed: `sudo apt-get install libsoci-dev`
-2. Connection string format: `"postgresql://user:pass@host/db"`
+1. FastRules was built for this database: see `FASTRULES_DB_BACKEND`
+2. The [connection string](extensions/db.md#supported-backends) is the one for this database
 3. Database server is running
 
 ## Thread Safety Issues

@@ -72,7 +72,9 @@ With vcpkg, for example on Windows, list them in the `vcpkg.json` of your projec
 
 **CMake FetchContent:**
 ```cmake
-set(FASTRULES_BUILD_EXTENSIONS ON)  # only if you use the extensions
+# Only if you use the extensions
+set(FASTRULES_BUILD_EXTENSIONS ON)
+set(FASTRULES_BUILD_DB_EXT OFF)  # it needs SOCI; see the page of the DB extension
 
 include(FetchContent)
 FetchContent_Declare(
@@ -108,7 +110,8 @@ target_link_libraries(your_app PRIVATE fastrules::fastrules fastrules::json fast
 | `FASTRULES_BUILD_TESTS` | `OFF` | doctest test suite |
 | `FASTRULES_BUILD_EXAMPLES` | `OFF` | Example programs |
 | `FASTRULES_BUILD_EXTENSIONS` | `OFF` | JSON, XML, DB extensions |
-| `FASTRULES_DB_BACKEND` | `sqlite3` | Databases for the DB extension: `sqlite3`, `postgresql`, `mysql` |
+| `FASTRULES_BUILD_JSON_EXT`, `_XML_EXT`, `_DB_EXT` | `ON` | Which extensions, if they are built |
+| `FASTRULES_DB_BACKEND` | `sqlite3` | [Databases](extensions/db.md#choosing-a-database) for the DB extension: `sqlite3`, `postgresql`, `mysql`, `odbc` |
 
 ---
 

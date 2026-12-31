@@ -29,7 +29,7 @@
                 "FASTRULES_BUILD_TESTS": "ON",
                 "FASTRULES_BUILD_EXAMPLES": "ON",
                 "FASTRULES_BUILD_EXTENSIONS": "ON",
-                "FASTRULES_BUILD_DB": "OFF"
+                "FASTRULES_BUILD_DB_EXT": "OFF"
             },
             "condition": {
                 "type": "equals",
@@ -48,7 +48,7 @@
                 "FASTRULES_BUILD_TESTS": "ON",
                 "FASTRULES_BUILD_EXAMPLES": "ON",
                 "FASTRULES_BUILD_EXTENSIONS": "ON",
-                "FASTRULES_BUILD_DB": "OFF"
+                "FASTRULES_BUILD_DB_EXT": "OFF"
             },
             "condition": {
                 "type": "equals",

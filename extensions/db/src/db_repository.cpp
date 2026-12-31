@@ -1,3 +1,6 @@
+#include "db_dialect.hpp"
+#include "db_text.hpp"
+
 #include <algorithm>
 #include <ctime>
 #include <fastrules/db_bool.hpp>
@@ -14,6 +17,9 @@
 #endif
 #ifdef FASTRULES_DB_MYSQL
 #include <soci/mysql/soci-mysql.h>
+#endif
+#ifdef FASTRULES_DB_ODBC
+#include <soci/odbc/soci-odbc.h>
 #endif
 
 // Windows-specific: Ensure DLLs are found by setting the DLL search path
@@ -40,27 +46,9 @@ struct WindowsDllPathSetup {
 namespace fastrules {
 namespace ext {
 
-namespace {
-
-/// A transaction for loading something with several queries. All of them see the
-/// database as it was at the first one, never half of what another connection saves.
-class ReadTransaction {
-  public:
-    explicit ReadTransaction(soci::session& session) : transaction_(session) {
-        // By default, PostgreSQL shows each query what was saved until then.
-        if (session.get_backend_name() == "postgresql") {
-            session << "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
-        }
-    }
-    void finish() {
-        transaction_.commit();
-    }
-
-  private:
-    soci::transaction transaction_;
-};
-
-} // namespace
+using detail::readText;
+using detail::ReadTransaction;
+using detail::UseText;
 
 // ============================================================================
 // DbRuleRepository
@@ -71,57 +59,54 @@ DbRuleRepository::DbRuleRepository(std::shared_ptr<soci::session> session) : ses
 }
 
 void DbRuleRepository::createSchema() {
-    *session_ << "CREATE TABLE IF NOT EXISTS rules ("
-                 "  id INT PRIMARY KEY,"
-                 "  name TEXT,"
-                 "  expression TEXT NOT NULL,"
-                 "  action TEXT,"
-                 "  description TEXT,"
-                 "  is_active BOOLEAN DEFAULT TRUE,"
-                 "  priority INT DEFAULT 0,"
-                 "  timeout_ms INT,"
-                 "  cache_duration_ms INT,"
-                 "  depends_on_rule_name VARCHAR(255)," // By id: see rule_id_dependencies
-                 "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-                 "  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
-                 ")";
+    detail::createTable(*session_, "rules",
+                        "  id INT PRIMARY KEY,"
+                        "  name {text},"
+                        "  expression {text} NOT NULL,"
+                        "  action {text},"
+                        "  description {text},"
+                        "  is_active {bool} DEFAULT {true},"
+                        "  priority INT DEFAULT 0,"
+                        "  timeout_ms INT,"
+                        "  cache_duration_ms INT,"
+                        "  depends_on_rule_name {key}," // By id: see rule_id_dependencies
+                        "  created_at {time} DEFAULT CURRENT_TIMESTAMP,"
+                        "  updated_at {time} DEFAULT CURRENT_TIMESTAMP");
 
-    *session_ << "CREATE TABLE IF NOT EXISTS rule_parameters ("
-                 "  rule_id INT REFERENCES rules(id) ON DELETE CASCADE,"
-                 "  param_name VARCHAR(255),"
-                 "  param_order INT,"
-                 "  PRIMARY KEY (rule_id, param_name)"
-                 ")";
+    detail::createTable(*session_, "rule_parameters",
+                        "  rule_id INT,"
+                        "  param_name {key},"
+                        "  param_order INT,"
+                        "  PRIMARY KEY (rule_id, param_name),"
+                        "  FOREIGN KEY (rule_id) REFERENCES rules(id) ON DELETE CASCADE");
 
     // Child rules, at any depth, belong to the top-level rule they are saved
     // with. They have their own table so that existing databases need no
     // migration and child ids cannot clash with top-level rules. `seq` numbers
     // the children parent-first; parent_seq is -1 directly below the root.
-    *session_ << "CREATE TABLE IF NOT EXISTS rule_children ("
-                 "  root_rule_id INT NOT NULL,"
-                 "  seq INT NOT NULL,"
-                 "  parent_seq INT NOT NULL,"
-                 "  id INT,"
-                 "  name TEXT,"
-                 "  expression TEXT NOT NULL,"
-                 "  action TEXT,"
-                 "  description TEXT,"
-                 "  is_active BOOLEAN DEFAULT TRUE,"
-                 "  priority INT DEFAULT 0,"
-                 "  timeout_ms INT,"
-                 "  cache_duration_ms INT,"
-                 "  depends_on_rule_name VARCHAR(255),"
-                 "  PRIMARY KEY (root_rule_id, seq)"
-                 ")";
+    detail::createTable(*session_, "rule_children",
+                        "  root_rule_id INT NOT NULL,"
+                        "  seq INT NOT NULL,"
+                        "  parent_seq INT NOT NULL,"
+                        "  id INT,"
+                        "  name {text},"
+                        "  expression {text} NOT NULL,"
+                        "  action {text},"
+                        "  description {text},"
+                        "  is_active {bool} DEFAULT {true},"
+                        "  priority INT DEFAULT 0,"
+                        "  timeout_ms INT,"
+                        "  cache_duration_ms INT,"
+                        "  depends_on_rule_name {key},"
+                        "  PRIMARY KEY (root_rule_id, seq)");
 
     // Dependencies by id, also in a table of their own so that existing databases
     // need no migration. seq is that of the child, or -1 for the root rule.
-    *session_ << "CREATE TABLE IF NOT EXISTS rule_id_dependencies ("
-                 "  root_rule_id INT NOT NULL,"
-                 "  seq INT NOT NULL,"
-                 "  depends_on_rule_id INT NOT NULL,"
-                 "  PRIMARY KEY (root_rule_id, seq)"
-                 ")";
+    detail::createTable(*session_, "rule_id_dependencies",
+                        "  root_rule_id INT NOT NULL,"
+                        "  seq INT NOT NULL,"
+                        "  depends_on_rule_id INT NOT NULL,"
+                        "  PRIMARY KEY (root_rule_id, seq)");
 }
 
 void DbRuleRepository::save(const Rule& rule) {
@@ -174,13 +159,14 @@ void DbRuleRepository::insertChildren(int rootId, const Rule& parent, int parent
         std::string dependsOn = child->dependsOnRuleName.value_or("");
         DbBool isActive = child->isActive;
 
+        UseText text(*session_);
         *session_ << "INSERT INTO rule_children (root_rule_id, seq, parent_seq, id, name, expression, action, "
                      "description, is_active, priority, timeout_ms, cache_duration_ms, depends_on_rule_name) "
                      "VALUES (:root, :seq, :parent, :id, :name, :expr, :act, :desc, :active, :prio, :timeout, "
                      ":cache, :dep)",
-            soci::use(rootId), soci::use(childSeq), soci::use(parentSeq), soci::use(child->id), soci::use(child->name),
-            soci::use(child->expression), soci::use(child->action), soci::use(child->description), soci::use(isActive),
-            soci::use(child->priority), soci::use(timeoutMs), soci::use(cacheMs), soci::use(dependsOn);
+            soci::use(rootId), soci::use(childSeq), soci::use(parentSeq), soci::use(child->id), text(child->name),
+            text(child->expression), text(child->action), text(child->description), soci::use(isActive),
+            soci::use(child->priority), soci::use(timeoutMs), soci::use(cacheMs), text(dependsOn);
 
         insertIdDependency(rootId, childSeq, *child);
         insertChildren(rootId, *child, childSeq, seq, depth + 1);
@@ -234,12 +220,12 @@ void DbRuleRepository::insertRule(const Rule& rule) {
     std::string dependsOn = rule.dependsOnRuleName.has_value() ? rule.dependsOnRuleName.value() : "";
     DbBool isActive = rule.isActive;
 
+    UseText text(*session_);
     *session_ << "INSERT INTO rules (id, name, expression, action, description, is_active, priority, timeout_ms, "
                  "cache_duration_ms, depends_on_rule_name) "
                  "VALUES (:id, :name, :expr, :act, :desc, :active, :prio, :timeout, :cache, :dep)",
-        soci::use(rule.id), soci::use(rule.name), soci::use(rule.expression), soci::use(rule.action),
-        soci::use(rule.description), soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs),
-        soci::use(cacheMs), soci::use(dependsOn);
+        soci::use(rule.id), text(rule.name), text(rule.expression), text(rule.action), text(rule.description),
+        soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs), soci::use(cacheMs), text(dependsOn);
 }
 
 void DbRuleRepository::updateRule(const Rule& rule) {
@@ -248,14 +234,14 @@ void DbRuleRepository::updateRule(const Rule& rule) {
     std::string dependsOn = rule.dependsOnRuleName.has_value() ? rule.dependsOnRuleName.value() : "";
     DbBool isActive = rule.isActive;
 
+    UseText text(*session_);
     *session_ << "UPDATE rules SET "
                  "  name = :name, expression = :expr, action = :act, description = :desc, is_active = :active, "
                  "  priority = :prio, timeout_ms = :timeout, cache_duration_ms = :cache, depends_on_rule_name = :dep, "
                  "  updated_at = CURRENT_TIMESTAMP "
                  "WHERE id = :id",
-        soci::use(rule.name), soci::use(rule.expression), soci::use(rule.action), soci::use(rule.description),
-        soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs), soci::use(cacheMs), soci::use(dependsOn),
-        soci::use(rule.id);
+        text(rule.name), text(rule.expression), text(rule.action), text(rule.description), soci::use(isActive),
+        soci::use(rule.priority), soci::use(timeoutMs), soci::use(cacheMs), text(dependsOn), soci::use(rule.id);
 }
 
 std::optional<Rule> DbRuleRepository::findById(int id) {
@@ -351,10 +337,10 @@ Rule DbRuleRepository::rowToRule(soci::row& row) {
     // contain NULLs in name/action/description/timeout/cache/depends_on.
     Rule rule;
     rule.id = row.get<int>(0, 0);
-    rule.name = row.get<std::string>(1, "");
-    rule.expression = row.get<std::string>(2, "");
-    rule.action = row.get<std::string>(3, "");
-    rule.description = row.get<std::string>(4, "");
+    rule.name = readText(row, 1);
+    rule.expression = readText(row, 2);
+    rule.action = readText(row, 3);
+    rule.description = readText(row, 4);
     DbBool isActive;
     isActive = row.get<int>(5, 1) != 0;
     rule.isActive = isActive;
@@ -368,7 +354,7 @@ Rule DbRuleRepository::rowToRule(soci::row& row) {
     if (cacheMs >= 0)
         rule.cacheDuration = std::chrono::milliseconds(cacheMs);
 
-    std::string dependsOn = row.get<std::string>(9, "");
+    std::string dependsOn = readText(row, 9);
     if (!dependsOn.empty())
         rule.dependsOnRuleName = dependsOn;
 
@@ -387,21 +373,21 @@ void DbWorkflowRepository::createSchema() {
     // Its tables refer to those of the rules.
     DbRuleRepository{session_, DbRuleRepository::ExistingSchema{}}.createSchema();
 
-    *session_ << "CREATE TABLE IF NOT EXISTS workflows ("
-                 "  id INTEGER PRIMARY KEY,"
-                 "  name TEXT,"
-                 "  description TEXT,"
-                 "  is_active BOOLEAN DEFAULT TRUE,"
-                 "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-                 "  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
-                 ")";
+    detail::createTable(*session_, "workflows",
+                        "  id INTEGER PRIMARY KEY,"
+                        "  name {text},"
+                        "  description {text},"
+                        "  is_active {bool} DEFAULT {true},"
+                        "  created_at {time} DEFAULT CURRENT_TIMESTAMP,"
+                        "  updated_at {time} DEFAULT CURRENT_TIMESTAMP");
 
-    *session_ << "CREATE TABLE IF NOT EXISTS workflow_rules ("
-                 "  workflow_id INTEGER REFERENCES workflows(id) ON DELETE CASCADE,"
-                 "  rule_id INTEGER REFERENCES rules(id) ON DELETE CASCADE,"
-                 "  rule_order INT,"
-                 "  PRIMARY KEY (workflow_id, rule_id)"
-                 ")";
+    detail::createTable(*session_, "workflow_rules",
+                        "  workflow_id INTEGER,"
+                        "  rule_id INTEGER,"
+                        "  rule_order INT,"
+                        "  PRIMARY KEY (workflow_id, rule_id),"
+                        "  FOREIGN KEY (workflow_id) REFERENCES workflows(id) ON DELETE CASCADE,"
+                        "  FOREIGN KEY (rule_id) REFERENCES rules(id) ON DELETE CASCADE");
 }
 
 void DbWorkflowRepository::save(const Workflow& workflow) {
@@ -416,17 +402,19 @@ void DbWorkflowRepository::save(const Workflow& workflow) {
 
     if (count > 0) {
         DbBool isActive = workflow.isActive;
+        UseText text(*session_);
         *session_ << "UPDATE workflows SET "
                      "  name = :name, description = :desc, is_active = :active, updated_at = CURRENT_TIMESTAMP "
                      "WHERE id = :id",
-            soci::use(workflow.name), soci::use(workflow.description), soci::use(isActive), soci::use(workflow.id);
+            text(workflow.name), text(workflow.description), soci::use(isActive), soci::use(workflow.id);
 
         *session_ << "DELETE FROM workflow_rules WHERE workflow_id = :id", soci::use(workflow.id);
     } else {
         DbBool isActive = workflow.isActive;
+        UseText text(*session_);
         *session_ << "INSERT INTO workflows (id, name, description, is_active) "
                      "VALUES (:id, :name, :desc, :active)",
-            soci::use(workflow.id), soci::use(workflow.name), soci::use(workflow.description), soci::use(isActive);
+            soci::use(workflow.id), text(workflow.name), text(workflow.description), soci::use(isActive);
     }
 
     for (size_t i = 0; i < workflow.rules.size(); ++i) {
@@ -456,8 +444,8 @@ std::optional<Workflow> DbWorkflowRepository::findByName(const std::string& name
     ReadTransaction transaction(*session_);
     std::vector<int> ids;
     {
-        soci::rowset<soci::row> rs =
-            ((*session_).prepare << "SELECT id FROM workflows WHERE name = :name", soci::use(name));
+        UseText text(*session_);
+        soci::rowset<soci::row> rs = ((*session_).prepare << "SELECT id FROM workflows WHERE name = :name", text(name));
         for (auto& row : rs) {
             ids.push_back(row.get<int>(0));
         }
@@ -482,8 +470,8 @@ std::optional<Workflow> DbWorkflowRepository::findInTransaction(int id) {
             return std::nullopt;
         }
         workflow.id = it->get<int>(0);
-        workflow.name = it->get<std::string>(1, "");
-        workflow.description = it->get<std::string>(2, "");
+        workflow.name = readText(*it, 1);
+        workflow.description = readText(*it, 2);
         workflow.isActive = it->get<int>(3, 1) != 0;
     }
     {
@@ -576,42 +564,40 @@ DbVersionRepository::DbVersionRepository(std::shared_ptr<soci::session> session)
 void DbVersionRepository::createSchema() {
     DbRuleRepository{session_, DbRuleRepository::ExistingSchema{}}.createSchema();
 
-    *session_ << "CREATE TABLE IF NOT EXISTS rule_versions ("
-                 "  version_id VARCHAR(255),"
-                 "  rule_id INTEGER,"
-                 "  expression TEXT,"
-                 "  action TEXT,"
-                 "  priority INT,"
-                 "  is_active BOOLEAN,"
-                 "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-                 "  author VARCHAR(255),"
-                 "  change_summary TEXT,"
-                 "  parent_version_id VARCHAR(255),"
-                 "  PRIMARY KEY (version_id, rule_id)"
-                 ")";
+    detail::createTable(*session_, "rule_versions",
+                        "  version_id {key},"
+                        "  rule_id INTEGER,"
+                        "  expression {text},"
+                        "  action {text},"
+                        "  priority INT,"
+                        "  is_active {bool},"
+                        "  created_at {time} DEFAULT CURRENT_TIMESTAMP,"
+                        "  author {key},"
+                        "  change_summary {text},"
+                        "  parent_version_id {key},"
+                        "  PRIMARY KEY (version_id, rule_id)");
 
     // The whole rule of a version, with its child rules. In a table of its own so that
     // existing databases need no migration. The rule itself has seq 0 and parent_seq -1;
     // version_no counts the versions of a rule.
-    *session_ << "CREATE TABLE IF NOT EXISTS rule_version_rules ("
-                 "  version_id VARCHAR(255) NOT NULL,"
-                 "  rule_id INTEGER NOT NULL,"
-                 "  seq INT NOT NULL,"
-                 "  parent_seq INT NOT NULL,"
-                 "  version_no INT NOT NULL,"
-                 "  id INT,"
-                 "  name TEXT,"
-                 "  expression TEXT NOT NULL,"
-                 "  action TEXT,"
-                 "  description TEXT,"
-                 "  is_active BOOLEAN DEFAULT TRUE,"
-                 "  priority INT DEFAULT 0,"
-                 "  timeout_ms INT,"
-                 "  cache_duration_ms INT,"
-                 "  depends_on_rule_name VARCHAR(255),"
-                 "  depends_on_rule_id INT,"
-                 "  PRIMARY KEY (version_id, rule_id, seq)"
-                 ")";
+    detail::createTable(*session_, "rule_version_rules",
+                        "  version_id {key} NOT NULL,"
+                        "  rule_id INTEGER NOT NULL,"
+                        "  seq INT NOT NULL,"
+                        "  parent_seq INT NOT NULL,"
+                        "  version_no INT NOT NULL,"
+                        "  id INT,"
+                        "  name {text},"
+                        "  expression {text} NOT NULL,"
+                        "  action {text},"
+                        "  description {text},"
+                        "  is_active {bool} DEFAULT {true},"
+                        "  priority INT DEFAULT 0,"
+                        "  timeout_ms INT,"
+                        "  cache_duration_ms INT,"
+                        "  depends_on_rule_name {key},"
+                        "  depends_on_rule_id INT,"
+                        "  PRIMARY KEY (version_id, rule_id, seq)");
 }
 
 void DbVersionRepository::saveVersion(const RuleVersion& version, int ruleId) {
@@ -626,12 +612,13 @@ void DbVersionRepository::insertVersion(const RuleVersion& version, int ruleId) 
     const auto created = version.createdAt == std::chrono::system_clock::time_point{} ? std::chrono::system_clock::now()
                                                                                       : version.createdAt;
     const std::tm createdAt = detail::toUtc(created);
+    UseText text(*session_);
     *session_ << "INSERT INTO rule_versions (version_id, rule_id, expression, action, priority, is_active, "
                  "created_at, author, change_summary, parent_version_id) "
                  "VALUES (:vid, :rid, :expr, :act, :prio, :active, :created, :author, :summary, :parent)",
-        soci::use(version.versionId), soci::use(ruleId), soci::use(version.expression), soci::use(version.action),
-        soci::use(version.priority), soci::use(isActive), soci::use(createdAt), soci::use(version.author),
-        soci::use(version.changeSummary), soci::use(version.parentVersionId);
+        text(version.versionId), soci::use(ruleId), text(version.expression), text(version.action),
+        soci::use(version.priority), soci::use(isActive), soci::use(createdAt), text(version.author),
+        text(version.changeSummary), text(version.parentVersionId);
 }
 
 std::string DbVersionRepository::saveRule(const Rule& rule, const std::string& author,
@@ -715,15 +702,16 @@ void DbVersionRepository::insertTree(const std::string& versionId, int ruleId, i
     soci::indicator hasDependencyId = rule.dependsOnRuleId.has_value() ? soci::i_ok : soci::i_null;
     const DbBool isActive = rule.isActive;
 
+    UseText text(*session_);
     *session_ << "INSERT INTO rule_version_rules (version_id, rule_id, seq, parent_seq, version_no, id, name, "
                  "expression, action, description, is_active, priority, timeout_ms, cache_duration_ms, "
                  "depends_on_rule_name, depends_on_rule_id) "
                  "VALUES (:vid, :rid, :seq, :parent, :number, :id, :name, :expr, :act, :desc, :active, :prio, "
                  ":timeout, :cache, :dep, :depid)",
-        soci::use(versionId), soci::use(ruleId), soci::use(ownSeq), soci::use(parentSeq), soci::use(number),
-        soci::use(rule.id), soci::use(rule.name), soci::use(rule.expression), soci::use(rule.action),
-        soci::use(rule.description), soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs),
-        soci::use(cacheMs), soci::use(dependsOn), soci::use(dependsOnId, hasDependencyId);
+        text(versionId), soci::use(ruleId), soci::use(ownSeq), soci::use(parentSeq), soci::use(number),
+        soci::use(rule.id), text(rule.name), text(rule.expression), text(rule.action), text(rule.description),
+        soci::use(isActive), soci::use(rule.priority), soci::use(timeoutMs), soci::use(cacheMs), text(dependsOn),
+        soci::use(dependsOnId, hasDependencyId);
 
     for (const auto& child : rule.childRules) {
         if (child) {
@@ -733,11 +721,12 @@ void DbVersionRepository::insertTree(const std::string& versionId, int ruleId, i
 }
 
 std::optional<Rule> DbVersionRepository::loadTree(int ruleId, const std::string& versionId) {
+    UseText text(*session_);
     soci::rowset<soci::row> rs =
         ((*session_).prepare << "SELECT id, name, expression, action, description, is_active, priority, timeout_ms, "
                                 "cache_duration_ms, depends_on_rule_name, seq, parent_seq, depends_on_rule_id "
                                 "FROM rule_version_rules WHERE rule_id = :rid AND version_id = :vid ORDER BY seq",
-         soci::use(ruleId), soci::use(versionId));
+         soci::use(ruleId), text(versionId));
 
     // Parents come before their children.
     std::unordered_map<int, std::shared_ptr<Rule>> bySeq;
@@ -782,11 +771,12 @@ std::vector<RuleVersion> DbVersionRepository::selectVersions(int ruleId) {
 std::optional<RuleVersion> DbVersionRepository::findVersion(int ruleId, const std::string& versionId) {
     const std::lock_guard<std::mutex> lock(mutex_);
 
+    UseText text(*session_);
     soci::rowset<soci::row> rs =
         ((*session_).prepare << "SELECT version_id, expression, action, priority, is_active, created_at, author, "
                                 "change_summary, parent_version_id "
                                 "FROM rule_versions WHERE rule_id = :rid AND version_id = :vid",
-         soci::use(ruleId), soci::use(versionId));
+         soci::use(ruleId), text(versionId));
 
     auto it = rs.begin();
     auto end = rs.end();
@@ -805,7 +795,7 @@ static std::chrono::system_clock::time_point readUtc(soci::row& row, std::size_t
     if (row.get_properties(column).get_data_type() == soci::dt_date) {
         return detail::fromUtc(row.get<std::tm>(column));
     }
-    const auto text = row.get<std::string>(column);
+    const auto text = readText(row, column);
     std::string iso = text.substr(0, 19); // without fractions of a second
     if (iso.size() == 19) {
         iso[10] = 'T';
@@ -823,16 +813,16 @@ static std::chrono::system_clock::time_point readUtc(soci::row& row, std::size_t
 // constructed and making getVersionAt() time queries meaningless.
 RuleVersion DbVersionRepository::rowToVersion(soci::row& row, int ruleId) {
     RuleVersion rv;
-    rv.versionId = row.get<std::string>(0, "");
+    rv.versionId = readText(row, 0);
     rv.ruleName = std::to_string(ruleId);
-    rv.expression = row.get<std::string>(1, "");
-    rv.action = row.get<std::string>(2, "");
+    rv.expression = readText(row, 1);
+    rv.action = readText(row, 2);
     rv.priority = row.get<int>(3, 0);
     rv.isActive = row.get<int>(4, 1) != 0;
     rv.createdAt = readUtc(row, 5);
-    rv.author = row.get<std::string>(6, "");
-    rv.changeSummary = row.get<std::string>(7, "");
-    rv.parentVersionId = row.get<std::string>(8, "");
+    rv.author = readText(row, 6);
+    rv.changeSummary = readText(row, 7);
+    rv.parentVersionId = readText(row, 8);
     return rv;
 }
 
@@ -865,7 +855,15 @@ std::shared_ptr<soci::session> DbConnectionFactory::create(const std::string& ba
 #endif
 #ifdef FASTRULES_DB_MYSQL
     if (backend == "mysql") {
-        return std::make_shared<soci::session>(*soci::factory_mysql(), connectionString);
+        // Otherwise the client decides, and may lose characters that others can store.
+        const bool hasCharset = connectionString.find("charset=") != std::string::npos;
+        return std::make_shared<soci::session>(*soci::factory_mysql(),
+                                               connectionString + (hasCharset ? "" : " charset=utf8mb4"));
+    }
+#endif
+#ifdef FASTRULES_DB_ODBC
+    if (backend == "odbc") {
+        return std::make_shared<soci::session>(*soci::factory_odbc(), connectionString);
     }
 #endif
     return std::make_shared<soci::session>(backend, connectionString);

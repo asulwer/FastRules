@@ -52,7 +52,8 @@ class LuaRegistryValue : public LuaValue {
     }
 
     // Move constructor / assignment
-    LuaRegistryValue(LuaRegistryValue&& other) noexcept : L_(other.L_), ref_(other.ref_), alive_(std::move(other.alive_)) {
+    LuaRegistryValue(LuaRegistryValue&& other) noexcept
+        : L_(other.L_), ref_(other.ref_), alive_(std::move(other.alive_)) {
         other.ref_ = LUA_NOREF;
     }
 
@@ -1315,7 +1316,7 @@ static std::optional<lua_Integer> enumValue(const std::any& value, const std::op
 }
 
 void LuaCApiBackend::setParameter(const std::string& name, const std::any& value,
-                                     const std::optional<std::type_index>& type, TypeRegistry* registry) {
+                                  const std::optional<std::type_index>& type, TypeRegistry* registry) {
     lua_State* L = pImpl_->L;
     BoundParameter parameter{.name = &name, .value = &value};
 

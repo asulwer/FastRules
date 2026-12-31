@@ -7,32 +7,57 @@ nav_order: 3
 
 # Database Extension
 
-The `fastrules-db` extension persists rules and workflows to a relational database via [SOCI](https://soci.sourceforge.net/). It supports PostgreSQL, SQLite and MySQL. The tests run with PostgreSQL and SQLite.
+The `fastrules-db` extension saves rules and workflows in a database, through
+[SOCI](https://soci.sourceforge.net/). It is one extension for every database below.
+
+## Choosing a Database
+
+Set `FASTRULES_DB_BACKEND` to one or more of these, as in `"sqlite3;postgresql"`:
+
+| `FASTRULES_DB_BACKEND` | Database | Driver it needs |
+|---|---|---|
+| `sqlite3` (default) | SQLite | sqlite3 |
+| `postgresql` | PostgreSQL | libpq |
+| `mysql` | MySQL and MariaDB (not tested) | the MySQL client |
+| `odbc` | SQL Server | an ODBC driver for SQL Server, and SOCI 4.1 or newer |
+
+SOCI cannot reach a database by itself, so each one needs its driver. You only get the
+drivers of the databases you choose. SQLite and PostgreSQL are tested on Linux and
+Windows, SQL Server on Windows. MySQL has no tests; please report what does not work.
 
 ## Installation
 
-Choose the databases with `FASTRULES_DB_BACKEND`: `sqlite3` (the default), `postgresql`,
-`mysql`, or several, as in `"sqlite3;postgresql"`. Only those are needed to build and run.
-
-**Ubuntu**, PostgreSQL alone:
+**Ubuntu**, for example with PostgreSQL:
 ```bash
 sudo apt install liblua5.4-dev libspdlog-dev libsoci-dev libpq-dev libboost-dev
 cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=postgresql
 ```
 
-**Windows**, with vcpkg, PostgreSQL alone:
+SQLite needs `libsqlite3-dev` instead of `libpq-dev`, and MySQL `libmysqlclient-dev`.
+Ubuntu 24.04 has SOCI 4.0, which is too old for SQL Server.
+
+**Windows**, with vcpkg, which then installs SOCI and the drivers:
 ```powershell
 cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=postgresql `
-    "-DVCPKG_MANIFEST_FEATURES=json;xml;postgresql" `
     "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 ```
 
-This does not bring OpenSSL, so connections are not encrypted. If the server is on another
-computer, add the vcpkg feature `postgresql-tls`, which does. Ubuntu's `libpq` can always
-encrypt.
+**In your own project** with FetchContent, vcpkg reads your `vcpkg.json` instead of the one
+of FastRules, so name the database there as well:
+```json
+{ "dependencies": ["lua", "spdlog", { "name": "soci", "features": ["postgresql"] }] }
+```
 
-The vcpkg feature for SQLite is `db`. To leave out the JSON and XML extensions, add
-`-DFASTRULES_BUILD_JSON_EXT=OFF -DFASTRULES_BUILD_XML_EXT=OFF`.
+If SOCI or a driver is missing, CMake stops with an error. To build without this extension,
+use `-DFASTRULES_BUILD_DB_EXT=OFF`. To leave out the others, use
+`-DFASTRULES_BUILD_JSON_EXT=OFF` and `-DFASTRULES_BUILD_XML_EXT=OFF`.
+
+**OpenSSL** is not part of FastRules. With vcpkg, only these bring it:
+- `-DFASTRULES_DB_POSTGRESQL_TLS=ON`, for encrypted connections to PostgreSQL. Without it
+  they are not encrypted, so use it if the server is on another computer. Ubuntu's `libpq`
+  can always encrypt.
+- `mysql`, because the client of MySQL needs it. That client has the GPL license, with
+  exceptions for open source, which matters if you distribute your program.
 
 ```cmake
 target_link_libraries(your_target fastrules::fastrules fastrules::db)
@@ -125,9 +150,18 @@ Pass the backend name and its connection string to `DbConnectionFactory::create`
 
 | Backend | Connection String | Notes |
 |---|---|---|
-| `sqlite3` | `path/to/rules.db` | File-based, zero config |
-| `postgresql` | `dbname=rules host=localhost user=fastrules password=...` | Production recommended |
-| `mysql` | `db=rules user=fastrules password=...` | Not tested |
+| `sqlite3` | `path/to/rules.db` | A file; no server needed |
+| `postgresql` | `dbname=rules host=localhost user=fastrules password=...` | |
+| `mysql` | `db=rules host=localhost user=fastrules password=...` | Uses `utf8mb4`, unless you give a `charset` |
+| `odbc` | `Driver={ODBC Driver 18 for SQL Server};Server=localhost;Database=rules;UID=fastrules;PWD=...` | SQL Server only |
+
+**SQL Server:** turn on snapshots for the database. Loading a workflow then never waits for
+someone who is saving. Without them the two wait for each other, and if both do at once, SQL
+Server stops one of them with an error.
+
+```sql
+ALTER DATABASE rules SET ALLOW_SNAPSHOT_ISOLATION ON
+```
 
 ## Error Handling
 

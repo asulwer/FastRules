@@ -28,10 +28,10 @@ Point `VCPKG_OVERLAY_PORTS` at this directory when configuring:
 export VCPKG_OVERLAY_PORTS="$(pwd)/ci/vcpkg-overlays"
 cmake -B build -S . -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-  -DVCPKG_MANIFEST_FEATURES="tests;json;xml" \
   -DFASTRULES_BUILD_TESTS=ON \
   -DFASTRULES_BUILD_EXAMPLES=ON \
-  -DFASTRULES_BUILD_EXTENSIONS=ON
+  -DFASTRULES_BUILD_EXTENSIONS=ON \
+  -DFASTRULES_BUILD_DB_EXT=OFF
 ```
 
 You only need this overlay if `www.lua.org` is blocked in your environment.
@@ -40,6 +40,4 @@ On a normal network the stock vcpkg `lua` port works unchanged, so leave
 
 > **Note:** The DB extension (SOCI → sqlite3) additionally needs the SQLite
 > amalgamation from `www.sqlite.org`, which the same allowlists typically block.
-> When SOCI is unavailable the DB extension skips itself with a warning, so a
-> `tests;json;xml` build (DB off) is the maximal feature set in those
-> environments — matching the project's Ubuntu CI.
+> That is why the command above turns the DB extension off.

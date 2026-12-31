@@ -46,9 +46,13 @@
 .PARAMETER BuildShared
     Build a shared library instead of static (FASTRULES_BUILD_SHARED). Default is $false.
 
+.PARAMETER DbBackend
+    Databases for the DB extension (FASTRULES_DB_BACKEND): sqlite3, postgresql, mysql, odbc.
+    Default is sqlite3.
+
 .PARAMETER VcpkgFeatures
     vcpkg manifest features to enable (VCPKG_MANIFEST_FEATURES).
-    Default is tests, json, xml, db.
+    By default, CMake chooses them from the other options.
 
 .PARAMETER ExtraCmakeArgs
     Additional raw arguments appended verbatim to the cmake configure command.
@@ -66,7 +70,7 @@
     Build both Debug and Release.
 
 .EXAMPLE
-    .\build.ps1 -BuildExtensions:$false -VcpkgFeatures tests -BuildStressTests:$false
+    .\build.ps1 -BuildExtensions:$false -BuildStressTests:$false
     Build a leaner configuration without extensions or stress tests.
 
 .EXAMPLE
@@ -89,7 +93,8 @@ param(
     [bool]$BuildExamples = $false,
     [bool]$BuildExtensions = $false,
     [bool]$BuildShared = $false,
-    [string[]]$VcpkgFeatures = @('tests', 'json', 'xml', 'db'),
+    [string[]]$DbBackend = @('sqlite3'),
+    [string[]]$VcpkgFeatures = @(),
     [string[]]$ExtraCmakeArgs = @()
 )
 
@@ -188,6 +193,7 @@ $cmakeArgs = @(
     "-DFASTRULES_BUILD_EXAMPLES=$(ConvertTo-CMakeBool $BuildExamples)"
     "-DFASTRULES_BUILD_EXTENSIONS=$(ConvertTo-CMakeBool $BuildExtensions)"
     "-DFASTRULES_BUILD_SHARED=$(ConvertTo-CMakeBool $BuildShared)"
+    "-DFASTRULES_DB_BACKEND=$($DbBackend -join ';')"
 )
 
 # Pass the vcpkg toolchain when the CMake cache does not already contain it.
@@ -209,8 +215,7 @@ if (-not $toolchainCached -and (Test-Path $toolchain)) {
     $cmakeArgs += "-DCMAKE_TOOLCHAIN_FILE=$toolchain"
 }
 
-# vcpkg manifest features must be passed as a cache variable because vcpkg
-# evaluates them before CMakeLists.txt runs.
+# Only to override what cmake/VcpkgFeatures.cmake chooses.
 if ($VcpkgFeatures.Count -gt 0) {
     $cmakeArgs += "-DVCPKG_MANIFEST_FEATURES=$($VcpkgFeatures -join ';')"
 }

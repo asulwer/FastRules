@@ -14,7 +14,7 @@ FastRules core is dependency-light. Persistence and serialization are provided b
 |---|---|---|---|
 | fastrules-json | `fastrules-json` | Load/save rules from JSON | nlohmann/json |
 | fastrules-xml | `fastrules-xml` | Load/save rules from XML | pugixml |
-| fastrules-db | `fastrules-db` | Database persistence | SOCI |
+| fastrules-db | `fastrules-db` | SQLite, PostgreSQL, MySQL, SQL Server | SOCI, and the driver of the database |
 
 ## Quick Comparison
 
@@ -34,8 +34,12 @@ All extensions are built from the same source tree:
 ```bash
 cmake -B build -S . \
     -DFASTRULES_BUILD_EXTENSIONS=ON \
-    -DFASTRULES_BUILD_DB=ON  # optional
+    -DFASTRULES_DB_BACKEND=postgresql
 ```
+
+This builds all three. Turn off those you do not need with `-DFASTRULES_BUILD_JSON_EXT=OFF`,
+`-DFASTRULES_BUILD_XML_EXT=OFF` or `-DFASTRULES_BUILD_DB_EXT=OFF`. See the
+[Database Extension](db.md#choosing-a-database) for the databases.
 
 Then link what you need:
 

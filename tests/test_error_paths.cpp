@@ -19,10 +19,10 @@
  * Test Framework: doctest
  */
 
+#include <chrono>
 #include <doctest/doctest.h>
 #include <fastrules.hpp>
 #include <fastrules/rate_limiter.hpp>
-#include <chrono>
 #include <thread>
 
 using namespace fastrules;

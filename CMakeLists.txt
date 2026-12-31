@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.28)
 # The version is the date and time of the source; see cmake/Version.cmake.
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/Version.cmake")
 fastrules_get_project_version("${CMAKE_CURRENT_LIST_DIR}" FASTRULES_PROJECT_VERSION)
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/VcpkgFeatures.cmake")
+fastrules_choose_vcpkg_features()
 project(fastrules VERSION ${FASTRULES_PROJECT_VERSION} LANGUAGES C CXX)
 message(STATUS "FastRules version ${PROJECT_VERSION}")
 
@@ -65,7 +67,7 @@ endif()
 # Our lua.hpp: PUC-Rio Lua doesn't ship one.
 include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# Define options BEFORE collecting vcpkg features
+# cmake/VcpkgFeatures.cmake reads these options, before project()
 option(FASTRULES_BUILD_TESTS "Build tests" OFF)
 option(FASTRULES_BUILD_EXAMPLES "Build examples" OFF)
 option(FASTRULES_BUILD_STRESS_TESTS "Build stress tests" OFF)
@@ -82,18 +84,8 @@ foreach(_extension JSON XML DB)
     endif()
 endforeach()
 
-# Collect requested vcpkg features based on build options.
-# NOTE: VCPKG_MANIFEST_FEATURES must be set as a CMake cache variable (e.g. via
-# -DVCPKG_MANIFEST_FEATURES=...) because vcpkg evaluates it before CMakeLists.txt runs.
-set(_FASTRULES_VCPKG_FEATURES "")
-if(FASTRULES_BUILD_TESTS)
-    list(APPEND _FASTRULES_VCPKG_FEATURES "tests")
-endif()
-if(FASTRULES_BUILD_EXTENSIONS)
-    list(APPEND _FASTRULES_VCPKG_FEATURES "json" "xml" "db")    
-endif()
-if(_FASTRULES_VCPKG_FEATURES)
-    message(STATUS "Requested vcpkg manifest features: ${_FASTRULES_VCPKG_FEATURES}")
+if(VCPKG_MANIFEST_FEATURES)
+    message(STATUS "vcpkg features: ${VCPKG_MANIFEST_FEATURES}")
 endif()
 
 # Suppress CTest dashboard targets from all dependencies

@@ -193,9 +193,8 @@ repo.flush();
 ```cpp
 #include <fastrules/db_repository.hpp>
 
-// Requires SOCI session
-soci::session sql("sqlite3://rules.db");
-fastrules::ext::DbRuleRepository repo(sql);
+auto session = fastrules::ext::DbConnectionFactory::create("sqlite3", "rules.db");
+fastrules::ext::DbRuleRepository repo(session);
 repo.save(rule);
 auto found = repo.findById("rule-id");
 ```

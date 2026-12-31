@@ -25,7 +25,7 @@ stress/              Stress tests (FASTRULES_BUILD_STRESS_TESTS=ON)
 extensions/          Optional persistence libraries, each its own CMake target:
   ├── json/          fastrules-json  (nlohmann/json)
   ├── xml/           fastrules-xml   (pugixml)
-  ├── db/            fastrules-db    (SOCI; PostgreSQL/MySQL/SQLite)
+  ├── db/            fastrules-db    (SOCI; SQLite/PostgreSQL/MySQL/SQL Server)
   └── include/fastrules/repository.hpp   shared repository interface
 docs/                Jekyll/GitHub Pages docs (api/, advanced/, extensions/)
 cmake/               Config templates, CodeCoverage, copy_test_dlls helper
@@ -101,8 +101,9 @@ is present): `lua` (≥5.4.6), `spdlog`, plus per-feature `doctest`, `nlohmann-j
 | `FASTRULES_BUILD_SHARED` | Build shared lib (DLL/.so/.dylib) instead of static |
 
 Note: enabling `FASTRULES_BUILD_EXTENSIONS` turns on JSON, XML **and** DB
-(`FASTRULES_BUILD_*_EXT` default to it). CI passes `-DFASTRULES_BUILD_DB=OFF`
-on Ubuntu because SOCI isn't in apt.
+(`FASTRULES_BUILD_*_EXT` default to it). `FASTRULES_DB_BACKEND` chooses the databases:
+`sqlite3` (default), `postgresql`, `mysql`, `odbc` (SQL Server). A missing SOCI is an error.
+`cmake/VcpkgFeatures.cmake` derives the vcpkg features from these options.
 
 ### Typical commands
 ```bash
@@ -175,7 +176,8 @@ or `... --test-case="*cache*"`.
   (links `fastrules` automatically).
 - **New extension**: create `extensions/<name>/{src,include/fastrules,tests}/`
   with its own `CMakeLists.txt`, `add_subdirectory` it from
-  `extensions/CMakeLists.txt`, and add a vcpkg feature in `vcpkg.json`.
+  `extensions/CMakeLists.txt`, add a vcpkg feature in `vcpkg.json`, and choose it in
+  `cmake/VcpkgFeatures.cmake`.
   Guideline: extensions **only add** to the API,
   never modify core; keep extension version in lockstep with core. See
   `extensions/README.md` and `extensions/IMPLEMENTATION.md`.
@@ -185,7 +187,9 @@ or `... --test-case="*cache*"`.
 CI (`.github/workflows/`) runs on push/PR to `master`:
 - **Windows** (MSVC) for both `lua54` and `luajit` backends, with extensions + DB. Compiles the
   tests but does not run them; the commit hook does.
-- **Ubuntu** (GCC) with extensions, DB off (no SOCI in apt). Runs the tests.
+- **Ubuntu** (GCC) with extensions and SQLite. Runs the tests.
+- **postgresql**: the DB extension with a real server on Ubuntu. SQL Server is only tested
+  by the commit hook on Windows, with LocalDB. MySQL has no tests, on purpose.
 - **Sanitizers**: TSan and ASan+UBSan on Ubuntu/Clang (extensions off).
 - Separate workflows for lint, code-quality and docs.
 
