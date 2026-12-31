@@ -30,8 +30,7 @@ cmake -B build -S . -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
   -DFASTRULES_BUILD_TESTS=ON \
   -DFASTRULES_BUILD_EXAMPLES=ON \
-  -DFASTRULES_BUILD_EXTENSIONS=ON \
-  -DFASTRULES_BUILD_DB_EXT=OFF
+  -DFASTRULES_BUILD_EXTENSIONS=ON
 ```
 
 You only need this overlay if `www.lua.org` is blocked in your environment.
@@ -40,4 +39,4 @@ On a normal network the stock vcpkg `lua` port works unchanged, so leave
 
 > **Note:** The DB extension (SOCI → sqlite3) additionally needs the SQLite
 > amalgamation from `www.sqlite.org`, which the same allowlists typically block.
-> That is why the command above turns the DB extension off.
+> That is why the command above chooses no database.

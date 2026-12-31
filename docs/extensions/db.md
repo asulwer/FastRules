@@ -12,11 +12,12 @@ The `fastrules-db` extension saves rules and workflows in a database, through
 
 ## Choosing a Database
 
-Set `FASTRULES_DB_BACKEND` to one or more of these, as in `"sqlite3;postgresql"`:
+Set `FASTRULES_DB_BACKEND` to one or more of these, as in `"sqlite3;postgresql"`. Without it,
+this extension is not built, and SOCI is not needed:
 
 | `FASTRULES_DB_BACKEND` | Database | Driver it needs |
 |---|---|---|
-| `sqlite3` (default) | SQLite | sqlite3 |
+| `sqlite3` | SQLite | sqlite3 |
 | `postgresql` | PostgreSQL | libpq |
 | `mysql` | MySQL and MariaDB (not tested) | the MySQL client |
 | `odbc` | SQL Server | an ODBC driver for SQL Server, and SOCI 4.1 or newer |
@@ -48,9 +49,7 @@ of FastRules, so name the database there as well:
 { "dependencies": ["lua", "spdlog", { "name": "soci", "features": ["postgresql"] }] }
 ```
 
-If SOCI or a driver is missing, CMake stops with an error. To build without this extension,
-use `-DFASTRULES_BUILD_DB_EXT=OFF`. To leave out the others, use
-`-DFASTRULES_BUILD_JSON_EXT=OFF` and `-DFASTRULES_BUILD_XML_EXT=OFF`.
+If you choose a database and SOCI or its driver is missing, CMake stops with an error.
 
 **OpenSSL** is not part of FastRules. With vcpkg, only these bring it:
 - `-DFASTRULES_DB_POSTGRESQL_TLS=ON`, for encrypted connections to PostgreSQL. Without it

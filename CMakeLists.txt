@@ -74,8 +74,16 @@ option(FASTRULES_BUILD_STRESS_TESTS "Build stress tests" OFF)
 option(FASTRULES_BUILD_EXTENSIONS "Build optional persistence extensions" OFF)
 option(FASTRULES_BUILD_SHARED "Build as shared library (DLL/SO/Dylib)" OFF)
 
-# When extensions are enabled, all three are built, unless one is turned off:
-# -DFASTRULES_BUILD_XML_EXT=OFF
+# One or more, for example "sqlite3;postgresql"; see extensions/db/CMakeLists.txt
+set(FASTRULES_DB_BACKEND "" CACHE STRING
+    "Databases for the DB extension: sqlite3, postgresql, mysql (also MariaDB), odbc (SQL Server)")
+
+# When extensions are enabled, JSON and XML are built, unless one is turned off:
+# -DFASTRULES_BUILD_XML_EXT=OFF. The DB extension needs SOCI, so it is only built if a
+# database is chosen.
+if(NOT FASTRULES_DB_BACKEND AND NOT DEFINED FASTRULES_BUILD_DB_EXT)
+    set(FASTRULES_BUILD_DB_EXT OFF)
+endif()
 foreach(_extension JSON XML DB)
     if(NOT FASTRULES_BUILD_EXTENSIONS)
         set(FASTRULES_BUILD_${_extension}_EXT OFF)

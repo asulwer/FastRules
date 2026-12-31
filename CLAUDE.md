@@ -95,14 +95,14 @@ is present): `lua` (≥5.4.6), `spdlog`, plus per-feature `doctest`, `nlohmann-j
 |---|---|
 | `FASTRULES_BUILD_TESTS` | Build `fastrules_tests` (doctest) |
 | `FASTRULES_BUILD_EXAMPLES` | Build the examples |
-| `FASTRULES_BUILD_EXTENSIONS` | Build JSON + XML + DB extensions (turn one off with e.g. `FASTRULES_BUILD_DB_EXT=OFF`) |
+| `FASTRULES_BUILD_EXTENSIONS` | Build the JSON + XML extensions, and DB if `FASTRULES_DB_BACKEND` is set |
 | `FASTRULES_BUILD_STRESS_TESTS` | Build `stress/` |
 | `FASTRULES_BUILD_COVERAGE` | Coverage instrumentation (MSVC: OpenCppCoverage) |
 | `FASTRULES_BUILD_SHARED` | Build shared lib (DLL/.so/.dylib) instead of static |
 
-Note: enabling `FASTRULES_BUILD_EXTENSIONS` turns on JSON, XML **and** DB
-(`FASTRULES_BUILD_*_EXT` default to it). `FASTRULES_DB_BACKEND` chooses the databases:
-`sqlite3` (default), `postgresql`, `mysql`, `odbc` (SQL Server). A missing SOCI is an error.
+Note: enabling `FASTRULES_BUILD_EXTENSIONS` turns on JSON and XML, and DB only if
+`FASTRULES_DB_BACKEND` chooses the databases: `sqlite3`, `postgresql`, `mysql`, `odbc` (SQL Server). A missing SOCI is
+then an error.
 `cmake/VcpkgFeatures.cmake` derives the vcpkg features from these options.
 
 ### Typical commands

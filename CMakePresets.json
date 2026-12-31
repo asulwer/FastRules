@@ -28,8 +28,7 @@
                 "CMAKE_BUILD_TYPE": "Release",
                 "FASTRULES_BUILD_TESTS": "ON",
                 "FASTRULES_BUILD_EXAMPLES": "ON",
-                "FASTRULES_BUILD_EXTENSIONS": "ON",
-                "FASTRULES_BUILD_DB_EXT": "OFF"
+                "FASTRULES_BUILD_EXTENSIONS": "ON"
             },
             "condition": {
                 "type": "equals",
@@ -47,8 +46,7 @@
                 "CMAKE_BUILD_TYPE": "Release",
                 "FASTRULES_BUILD_TESTS": "ON",
                 "FASTRULES_BUILD_EXAMPLES": "ON",
-                "FASTRULES_BUILD_EXTENSIONS": "ON",
-                "FASTRULES_BUILD_DB_EXT": "OFF"
+                "FASTRULES_BUILD_EXTENSIONS": "ON"
             },
             "condition": {
                 "type": "equals",

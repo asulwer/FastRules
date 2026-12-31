@@ -43,11 +43,11 @@ extensions/
 ### CMake
 
 ```bash
-# Build with all extensions
+# JSON and XML; turn one off with e.g. -DFASTRULES_BUILD_XML_EXT=OFF
 cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON
 
-# Build with specific extensions only
-cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_BUILD_DB_EXT=OFF
+# The DB extension as well, for the databases you choose
+cmake -B build -S . -DFASTRULES_BUILD_EXTENSIONS=ON -DFASTRULES_DB_BACKEND=postgresql
 ```
 
 ## Linking Your Application

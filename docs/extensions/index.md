@@ -37,9 +37,10 @@ cmake -B build -S . \
     -DFASTRULES_DB_BACKEND=postgresql
 ```
 
-This builds all three. Turn off those you do not need with `-DFASTRULES_BUILD_JSON_EXT=OFF`,
-`-DFASTRULES_BUILD_XML_EXT=OFF` or `-DFASTRULES_BUILD_DB_EXT=OFF`. See the
-[Database Extension](db.md#choosing-a-database) for the databases.
+This builds all three. Without `FASTRULES_DB_BACKEND` there is no DB extension, and SOCI is
+not needed. See the [Database Extension](db.md#choosing-a-database) for the databases. To
+leave out one of the others, use `-DFASTRULES_BUILD_JSON_EXT=OFF` or
+`-DFASTRULES_BUILD_XML_EXT=OFF`.
 
 Then link what you need:
 

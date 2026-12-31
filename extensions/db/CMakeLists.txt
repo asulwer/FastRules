@@ -6,11 +6,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # One or more, for example "sqlite3;postgresql". Only their drivers are needed. SOCI offers
 # more, but the tables would have to be defined for them: see src/db_dialect.hpp.
-set(FASTRULES_DB_BACKEND "sqlite3" CACHE STRING
+set(FASTRULES_DB_BACKEND "" CACHE STRING
     "Databases: sqlite3, postgresql, mysql (also MariaDB), odbc (SQL Server)")
 option(FASTRULES_DB_POSTGRESQL_TLS "With vcpkg: encrypted connections to PostgreSQL; brings OpenSSL" OFF)
 if(NOT FASTRULES_DB_BACKEND)
-    message(FATAL_ERROR "FASTRULES_DB_BACKEND is empty. Use one or more of: sqlite3, postgresql, mysql, odbc.")
+    message(FATAL_ERROR "Choose the databases for the DB extension: set FASTRULES_DB_BACKEND to one or more of "
+        "sqlite3, postgresql, mysql, odbc.")
 endif()
 foreach(_backend IN LISTS FASTRULES_DB_BACKEND)
     if(NOT _backend MATCHES "^(sqlite3|postgresql|mysql|odbc)$")
@@ -32,7 +33,7 @@ if(NOT FastRulesSOCI_FOUND)
     message(FATAL_ERROR "The DB extension needs SOCI with these databases: ${FASTRULES_DB_BACKEND}. "
         "${FastRulesSOCI_NOT_FOUND_MESSAGE}.\n"
         "With vcpkg, SOCI needs the features of the same names. On Ubuntu, install libsoci-dev. "
-        "To build without the DB extension, use -DFASTRULES_BUILD_DB_EXT=OFF.")
+        "To build without the DB extension, leave FASTRULES_DB_BACKEND empty.")
 endif()
 
 add_library(fastrules-db STATIC

@@ -18,9 +18,10 @@ and versions are dates: `1.0.<yyMMdd>.<HHmm>` in UTC. Up to 0.2.0 they followed
   `db-postgresql`, `db-mysql` and `db-odbc`, instead of `db` and `postgresql`. For
   `postgresql-tls`, use `-DFASTRULES_DB_POSTGRESQL_TLS=ON`. If your build folder still has
   the old names, configure once with `-UVCPKG_MANIFEST_FEATURES`.
-- CMake stops with an error if the DB extension is requested and SOCI or a driver is
-  missing. Before, it only warned and left the extension out. To build without it, use
-  `-DFASTRULES_BUILD_DB_EXT=OFF`.
+- The DB extension is only built if you choose a database with `FASTRULES_DB_BACKEND`. SQLite
+  is no longer the default. The JSON and XML extensions alone never need SOCI.
+- If you choose a database and SOCI or its driver is missing, CMake stops with an error.
+  Before, it only warned and left the extension out.
 - The vcpkg libraries are up to date: Lua 5.5.1, SOCI 4.1.4, SQLite 3.55.0, fmt 12.2.1,
   pugixml 1.16. SOCI 4.0 still works, except for SQL Server.
 - `LuaBridge3Backend` is now `LuaCApiBackend`, in `fastrules/lua_backend_c_api.hpp`. It
