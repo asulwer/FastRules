@@ -18,7 +18,7 @@ jobs:
   doc-accuracy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Versions are generated from the commit, so a number written in the
       # installation instructions is wrong after the next commit.
@@ -57,7 +57,7 @@ jobs:
   docs-site:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build the docs site like GitHub Pages does
         uses: actions/jekyll-build-pages@v1
