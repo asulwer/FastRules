@@ -86,7 +86,7 @@ TEST_CASE("The error names the rule") {
         FAIL("it was not refused");
     } catch (const RuleCompilationException& e) {
         const std::string message = e.what();
-        CHECK(message.find("Rule '1'") != std::string::npos);
+        CHECK(message.find("Rule 'check' (id 1): ") == 0);
         CHECK(message.find("cannot change 'h.hp'") != std::string::npos);
     }
 }
